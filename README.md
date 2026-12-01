@@ -14,6 +14,7 @@ Platform turnamen domino online, dibangun ulang di atas Cloudflare.
 - [x] Bucket R2 `dominox-files` untuk gambar
 - [x] Worker: login admin, aktivasi akun, sesi aman (`src/`)
 - [x] Tampilan awal: Masuk Admin, Aktivasi Akun, beranda (`public/`), PWA
+- [x] Menu Turnamen (buat/ubah, status, batal, arsip, hapus) & menu Seri (poin Juara Umum)
 - [ ] Halaman publik & pendaftaran online
 - [ ] Menu admin
 

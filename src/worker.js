@@ -4,6 +4,8 @@
 
 import { HttpError, json, errorResponse } from './lib/http.js';
 import { handleAuth } from './routes/auth.js';
+import { handleAdminTournaments } from './routes/admin-tournaments.js';
+import { handleAdminSeries } from './routes/admin-series.js';
 
 const VERSION = '3.0.0-dev';
 
@@ -21,6 +23,8 @@ async function handleApi(request, env, url) {
     return json({ ok: true, app: 'DominoX Online', version: VERSION, tables: r ? r.n : 0 });
   }
   if (path.startsWith('/api/auth/')) return handleAuth(request, env, path);
+  if (path.startsWith('/api/admin/tournaments')) return handleAdminTournaments(request, env, path);
+  if (path.startsWith('/api/admin/series')) return handleAdminSeries(request, env, path);
 
   throw new HttpError(404, 'Alamat API tidak ditemukan.', 'not_found');
 }

@@ -1,50 +1,37 @@
-// DominoX Online v3 — aplikasi admin (tahap 1: login & aktivasi akun)
+// DominoX Online v3 — aplikasi admin: login, navigasi & halaman
 import { api } from './api.js';
+import { $, esc, toast, bindForm } from './ui.js';
+import { renderTournamentList, renderTournamentForm } from './views/tournaments.js';
+import { renderSeries } from './views/series.js';
 
-const $ = (id) => document.getElementById(id);
 const app = $('app');
+const ROLE_LABEL = { super_admin: 'Super Admin', admin: 'Admin', operator: 'Operator' };
+const LAST_ROUTE_KEY = 'dx3.lastRoute';
 let me = null;
 
-function esc(v) {
-  return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
+const NAV = [
+  { hash: '#/', label: 'Beranda', match: /^#\/$/ },
+  { hash: '#/turnamen', label: 'Turnamen', match: /^#\/turnamen/ },
+  { hash: '#/seri', label: 'Seri', match: /^#\/seri/ },
+];
 
-export function toast(text, ms = 3200) {
-  const t = $('toast');
-  t.textContent = text;
-  t.classList.add('show');
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove('show'), ms);
+function ctx() {
+  return { me, isAdmin: !!me && (me.role === 'admin' || me.role === 'super_admin') };
 }
-
-const ROLE_LABEL = { super_admin: 'Super Admin', admin: 'Admin', operator: 'Operator' };
 
 function setUser(user) {
   me = user;
   $('userBox').hidden = !user;
   $('userName').textContent = user ? user.name : '';
   $('userRole').textContent = user ? (ROLE_LABEL[user.role] || user.role) : '';
+  $('nav').hidden = !user;
 }
 
-function bindForm(form, handler) {
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = form.querySelector('button[type=submit]');
-    const msg = form.querySelector('.msg');
-    msg.className = 'msg';
-    msg.textContent = '';
-    btn.disabled = true;
-    try {
-      await handler(new FormData(form), msg);
-    } catch (err) {
-      msg.className = 'msg err';
-      msg.textContent = err.message;
-    } finally {
-      btn.disabled = false;
-    }
-  });
+function drawNav(hash) {
+  $('nav').innerHTML = NAV.map((n) => `<a href="${n.hash}"${n.match.test(hash) ? ' aria-current="page"' : ''}>${esc(n.label)}</a>`).join('');
 }
 
+// ---------- Login & aktivasi ----------
 function showLogin(prefillEmail = '') {
   setUser(null);
   app.innerHTML = `
@@ -64,7 +51,7 @@ function showLogin(prefillEmail = '') {
   bindForm($('loginForm'), async (fd) => {
     try {
       const r = await api('/api/auth/login', { method: 'POST', body: { email: fd.get('email'), password: fd.get('password') } });
-      showHome(r.user);
+      onLoggedIn(r.user);
     } catch (err) {
       if (err.code === 'needs_setup') return showSetup(fd.get('email'));
       throw err;
@@ -98,27 +85,64 @@ function showSetup(prefillEmail = '') {
     if (fd.get('password') !== fd.get('password2')) throw new Error('Ulangi password tidak sama.');
     const r = await api('/api/auth/setup', { method: 'POST', body: { email: fd.get('email'), code: fd.get('code'), password: fd.get('password') } });
     toast('Akun aktif. Selamat datang!');
-    showHome(r.user);
+    onLoggedIn(r.user);
   });
   $('toLogin').onclick = () => showLogin($('sEmail').value);
 }
 
-function showHome(user) {
+// Setelah login: buka menu terakhir yang dibuka (bukan selalu Beranda)
+function onLoggedIn(user) {
   setUser(user);
+  let last = '';
+  try { last = localStorage.getItem(LAST_ROUTE_KEY) || ''; } catch { /* abaikan */ }
+  const target = !location.hash || location.hash === '#' ? (last || '#/') : location.hash;
+  if (location.hash !== target) location.hash = target;
+  else route();
+}
+
+// ---------- Halaman ----------
+async function renderHome() {
+  const { tournaments } = await api('/api/admin/tournaments');
+  const active = tournaments.filter((t) => !t.archived && ['registration', 'ongoing'].includes(t.status));
   app.innerHTML = `
   <section class="card">
     <span class="badge">DominoX Online v3 · tahap pembangunan</span>
-    <h2 style="margin:8px 0 4px;color:var(--red)">Halo, ${esc(user.name)}</h2>
-    <p class="muted" style="margin:0">Login berhasil. Menu admin akan muncul di sini bertahap.</p>
+    <h2 style="margin:8px 0 4px;color:var(--red)">Halo, ${esc(me.name)}</h2>
+    <p class="muted" style="margin:0">${active.length ? `${active.length} turnamen sedang aktif.` : 'Belum ada turnamen aktif.'}</p>
     <div class="grid">
-      <div class="tile"><b>Turnamen</b><span class="muted">Segera</span></div>
+      <a class="tile link-tile" href="#/turnamen"><b>Turnamen</b><span class="muted">${tournaments.length} turnamen</span></a>
+      <a class="tile link-tile" href="#/seri"><b>Seri &amp; Juara Umum</b><span class="muted">Aturan poin per seri</span></a>
       <div class="tile"><b>Pendaftaran</b><span class="muted">Segera</span></div>
       <div class="tile"><b>Pertandingan &amp; Skor</b><span class="muted">Segera</span></div>
       <div class="tile"><b>Donasi &amp; Hadiah</b><span class="muted">Segera</span></div>
-      <div class="tile"><b>Seri &amp; Juara Umum</b><span class="muted">Segera</span></div>
     </div>
   </section>`;
 }
+
+async function route() {
+  if (!me) return;
+  const hash = location.hash || '#/';
+  drawNav(hash);
+  // Ingat menu (tanpa id/form) agar dibuka lagi saat aplikasi dibuka ulang
+  try { localStorage.setItem(LAST_ROUTE_KEY, hash.replace(/\/([0-9a-f-]{36}|baru)$/, '')); } catch { /* abaikan */ }
+  const c = ctx();
+  let m;
+  try {
+    if (hash === '#/') await renderHome();
+    else if (hash === '#/turnamen') await renderTournamentList(app, c);
+    else if (hash === '#/turnamen/baru') await renderTournamentForm(app, c, null);
+    else if ((m = hash.match(/^#\/turnamen\/([0-9a-f-]{36})$/))) await renderTournamentForm(app, c, m[1]);
+    else if (hash === '#/seri') await renderSeries(app, c, null);
+    else if ((m = hash.match(/^#\/seri\/(baru|[0-9a-f-]{36})$/))) await renderSeries(app, c, m[1]);
+    else { location.hash = '#/'; return; }
+    window.scrollTo(0, 0);
+  } catch (err) {
+    if (err.status === 401) return showLogin();
+    app.innerHTML = `<section class="card"><h2>Gagal memuat</h2><p class="muted">${esc(err.message)}</p><button class="btn" onclick="location.reload()">Muat ulang</button></section>`;
+  }
+}
+
+window.addEventListener('hashchange', route);
 
 $('logoutBtn').onclick = async () => {
   try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch { /* abaikan */ }
@@ -129,7 +153,7 @@ $('logoutBtn').onclick = async () => {
 async function boot() {
   try {
     const r = await api('/api/auth/me');
-    if (r.user) showHome(r.user); else showLogin();
+    if (r.user) onLoggedIn(r.user); else showLogin();
   } catch (err) {
     app.innerHTML = `<section class="card auth"><h1>Tidak bisa terhubung</h1><p class="muted">${esc(err.message)}</p><button class="btn" onclick="location.reload()">Coba lagi</button></section>`;
   }

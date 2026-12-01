@@ -3,8 +3,8 @@
  * - Halaman: ambil dari internet dulu, salinan HP dipakai saat offline
  * - CSS/JS/ikon: dari simpanan HP, diperbarui di latar belakang
  */
-const VERSION = 'dx3-v1';
-const SHELL = ['/', '/index.html', '/css/app.css', '/js/app.js', '/js/api.js', '/manifest.json', '/favicon.png', '/icons/icon-192.png', '/icons/icon-512.png'];
+const VERSION = 'dx3-v2';
+const SHELL = ['/', '/index.html', '/css/app.css', '/js/app.js', '/js/api.js', '/js/ui.js', '/js/views/tournaments.js', '/js/views/series.js', '/manifest.json', '/favicon.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => null)))).then(() => self.skipWaiting()));
