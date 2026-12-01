@@ -57,6 +57,11 @@ function readForm(body, existing) {
     gardu_id: str(body.gardu_id, { max: 30, label: 'ID gardu' }),
     gardu_link: url(body.gardu_link, { label: 'Link gardu' }),
     group_deadline: dateTime(body.group_deadline, { label: 'Batas waktu fase grup' }),
+    // Batas waktu tiap babak gugur, diatur sebelum bagan dibuat (kunci = jumlah tim di babak itu: 64, 32, 16, 8, 4, 2)
+    ko_deadlines_by_teams: body.ko_dl === undefined ? (exOnline.ko_deadlines_by_teams || {}) : Object.fromEntries(
+      Object.entries(body.ko_dl && typeof body.ko_dl === 'object' ? body.ko_dl : {})
+        .filter(([k]) => /^(2|4|8|16|32|64|128)$/.test(k))
+        .map(([k, v]) => [k, dateTime(v, { label: `Batas waktu babak ${k} tim` })]).filter(([, v]) => v)),
     auto_double_wo: bool(body.auto_double_wo),
     ko_wa_link: url(body.ko_wa_link, { label: 'Link grup WA babak gugur' }),
     // Aturan setting kamar HGI (tampil ke peserta) & kewajiban kirim screenshot hasil

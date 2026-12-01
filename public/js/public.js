@@ -36,6 +36,14 @@ async function renderHome() {
   const feat = tournaments.find((t) => t.status === 'ongoing') || tournaments.find((t) => t.status === 'completed') || tournaments.find((t) => t.status === 'registration');
   app.innerHTML = tournaments.map((t) => {
     const slots = t.reg_quota ? Math.max(0, t.reg_quota - t.main_count) : null;
+    // Turnamen utama yang sedang berjalan/selesai: cukup judul + info babak & batas waktu; isi lengkap tampil di bawahnya
+    if (feat && feat.id === t.id && t.status !== 'registration') {
+      return `
+    <article class="card t-card pub-card">
+      <div class="t-top"><div><div class="muted small">${seriesLine(t)}</div><h3><a href="#/t/${t.id}">${esc(t.name)}</a></h3></div>${badge(t)}</div>
+      <div id="stage"></div>
+    </article><div id="mine"></div><div id="ko"></div><div id="grp"></div><div id="don"></div>`;
+    }
     return `
     <article class="card t-card pub-card">
       <div class="t-top"><div><div class="muted small">${seriesLine(t)}</div><h3>${esc(t.name)}</h3></div>${badge(t)}</div>
@@ -54,7 +62,10 @@ async function renderHome() {
     </article>${feat && feat.id === t.id ? '<div id="ko"></div><div id="grp"></div><div id="don"></div>' : ''}`;
   }).join('');
   if (feat) {
-    if (feat.status !== 'registration') { renderKnockoutPublic(feat.id, feat.name); renderGroups(feat.id); }
+    if (feat.status !== 'registration') {
+      if (mine[feat.id]) renderMine(feat.id, mine[feat.id]);
+      renderKnockoutPublic(feat.id, feat.name); renderGroups(feat.id);
+    }
     renderDonationSection(feat.id);
   }
 }
@@ -79,6 +90,7 @@ async function renderTournament(tid) {
     ${t.description ? `<p class="pre">${esc(t.description)}</p>` : ''}
     ${rulesList(t).length ? `<details class="fold"><summary>📋 Aturan main</summary><ul class="rules">${rulesList(t).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     ${t.reg_open && !mine ? `<div class="t-actions"><a class="btn block" href="#/t/${tid}/daftar">${t.reg_quota && t.main_count >= t.reg_quota ? 'Daftar Cadangan' : 'Daftar Sekarang'}</a></div>` : ''}
+    <div id="stage"></div>
   </section>
   <div id="ko"></div>
   <div id="mine"></div>
@@ -107,6 +119,26 @@ async function renderTournament(tid) {
   renderDonationSection(tid);
   renderGroups(tid);
   renderKnockoutPublic(tid);
+}
+
+// Info babak yang sedang berjalan + batas waktunya (berganti otomatis saat babak berikutnya mulai)
+let stageTimer = null;
+function setStage(st) {
+  const el = $('stage'); if (!el) return;
+  const draw = () => {
+    let left = '';
+    if (st.deadline) {
+      const ms = new Date(st.deadline) - Date.now();
+      if (ms <= 0) left = '<span class="late">Batas waktu sudah lewat</span>';
+      else { const h = Math.floor(ms / 3600e3); const d = Math.floor(h / 24); left = `sisa <b>${d ? d + ' hari ' : ''}${h % 24} jam${d ? '' : ' ' + Math.floor((ms % 3600e3) / 60e3) + ' menit'}</b>`; }
+    }
+    el.innerHTML = `<div class="stage">
+      <div class="st-row"><span>⏳ Sedang berjalan</span><b>${esc(st.label)}</b>${st.total ? `<span class="st-n">${st.done}/${st.total} laga</span>` : ''}</div>
+      ${st.deadline ? `<div class="st-row"><span>📅 Batas waktu</span><b>${esc(fmtDate(st.deadline))}</b></div><div class="st-left">${left}</div>` : st.sub ? `<div class="st-left">${esc(st.sub)}</div>` : ''}
+    </div>`;
+  };
+  draw();
+  clearInterval(stageTimer); if (st.deadline) stageTimer = setInterval(() => { if (document.body.contains(el)) draw(); else clearInterval(stageTimer); }, 60000);
 }
 
 // Flyer: unggahan panitia, atau flyer otomatis digambar di HP (tidak memakai server)
@@ -147,6 +179,13 @@ async function renderKnockoutPublic(tid, tname = null) {
   let ko;
   try { ko = await api(`/api/public/tournaments/${tid}/knockout`); } catch { return; }
   if (!ko.exists) return;
+  const cur = ko.rounds.find((r) => r.matches.some((m) => m.status === 'ready' || m.status === 'waiting'));
+  if (ko.complete) setStage({ label: '🏆 Turnamen selesai', sub: 'Lihat juara & bagan di bawah.' });
+  else if (cur) {
+    const last = cur === ko.rounds[ko.rounds.length - 1];
+    const ms = last && ko.third ? [...cur.matches, ko.third] : cur.matches;
+    setStage({ label: last && ko.third ? 'Final & perebutan Juara 3' : cur.name, done: ms.filter((m) => !['ready', 'waiting'].includes(m.status)).length, total: ms.length, deadline: cur.deadline });
+  }
   $('ko').innerHTML = `
   ${ko.complete ? `<section class="card"><h2 class="h2">🏆 Juara</h2>${podiumHtml(ko)}</section>` : ''}
   <section class="card"><div class="page-head"><h2 class="h2">Babak Gugur <small class="muted">${ko.done}/${ko.total} laga</small></h2></div>
@@ -174,6 +213,10 @@ async function renderGroups(tid) {
   if (!d.ready || !d.groups.length) return;
   const box = $('grp');
   const fold = d.ko_started;
+  if (!fold) {
+    const dl = d.groups.flatMap((g) => g.matches).map((m) => m.deadline).find(Boolean);
+    setStage(d.complete ? { label: 'Fase grup selesai', sub: 'Bagan babak gugur segera dibuat panitia.' } : { label: 'Fase grup', done: d.done, total: d.total, deadline: dl });
+  }
   box.innerHTML = `
   <section class="card">
     ${fold ? '<details class="fold top"><summary class="h2">Fase Grup <small class="muted">(klik untuk lihat)</small></summary>' : ''}

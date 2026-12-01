@@ -46,13 +46,16 @@ export async function generateKnockout(db, t, userId = null) {
   try {
     const { size, matches: r1 } = firstRound(chk.entries);
     const R = Math.log2(size);
-    const dl = parseJson(t.online_json).ko_deadlines || {};
+    const onj = parseJson(t.online_json);
+    const byTeams = onj.ko_deadlines_by_teams || {};
+    // Batas waktu per babak: yang diatur setelah bagan (per nomor babak) atau dari pengaturan turnamen (per jumlah tim)
+    const dlOf = (r) => (onj.ko_deadlines || {})[r] || byTeams[String(size / 2 ** (r - 1))] || null;
     const rounds = [];
     for (let r = 1; r <= R; r++) {
-      rounds.push(Array.from({ length: size / 2 ** r }, (_, k) => ({ id: uuid(), round: r, no: k + 1, a: null, b: null, status: 'waiting', winner: null, note: null, deadline: dl[r] || null })));
+      rounds.push(Array.from({ length: size / 2 ** r }, (_, k) => ({ id: uuid(), round: r, no: k + 1, a: null, b: null, status: 'waiting', winner: null, note: null, deadline: dlOf(r) })));
     }
     r1.forEach((m, k) => { rounds[0][k].a = m.a ? m.a.id : null; rounds[0][k].b = m.b ? m.b.id : null; });
-    const third = R >= 2 ? { id: uuid(), round: R, no: 1, a: null, b: null, status: 'waiting', winner: null, note: null, deadline: dl[R] || null } : null;
+    const third = R >= 2 ? { id: uuid(), round: R, no: 1, a: null, b: null, status: 'waiting', winner: null, note: null, deadline: dlOf(R) } : null;
     // Bye di babak 1 → lolos otomatis dan langsung maju
     rounds[0].forEach((m, k) => {
       if (m.a && m.b) m.status = 'ready';
@@ -245,7 +248,8 @@ export async function handleKnockout(request, env, path) {
     const ko = await withPrize(db, t, await loadKnockout(db, t));
     const chk = ko.exists ? { ok: false } : await knockoutEntries(db, t);
     return json({ ok: true, ...ko, can_generate: !!chk.ok, reason: chk.reason || null, teams: chk.entries ? chk.entries.length : null,
-      bracket_size: chk.entries ? nextPow2(chk.entries.length) : null, deadlines: parseJson(t.online_json).ko_deadlines || {}, status: t.status });
+      bracket_size: chk.entries ? nextPow2(chk.entries.length) : null,
+      deadlines: ko.exists ? Object.fromEntries(ko.rounds.map((r) => [r.round, r.deadline])) : parseJson(t.online_json).ko_deadlines || {}, status: t.status });
   }
   if (m[2] === 'knockout' && request.method === 'POST') {
     const user = await requireUser(db, request, 'admin');
