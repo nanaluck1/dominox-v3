@@ -49,8 +49,11 @@ export async function readJson(request, maxBytes = 64 * 1024) {
   }
 }
 
-export function str(v, { max = 200, required = false, label = 'Isian' } = {}) {
-  const s = v == null ? '' : String(v).replace(/[\u0000-\u001f]+/g, ' ').trim();
+export function str(v, { max = 200, required = false, label = 'Isian', multiline = false } = {}) {
+  let s = v == null ? '' : String(v);
+  s = multiline
+    ? s.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+    : s.replace(/[\u0000-\u001f]+/g, ' ').trim();
   if (required && !s) throw new HttpError(400, `${label} wajib diisi.`, 'invalid');
   if (s.length > max) throw new HttpError(400, `${label} terlalu panjang (maks ${max} karakter).`, 'invalid');
   return s;

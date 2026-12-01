@@ -6,6 +6,12 @@ import { HttpError, json, errorResponse } from './lib/http.js';
 import { handleAuth } from './routes/auth.js';
 import { handleAdminTournaments } from './routes/admin-tournaments.js';
 import { handleAdminSeries } from './routes/admin-series.js';
+import { handleAdminRegistrants } from './routes/admin-registrants.js';
+import { handlePublic } from './routes/public.js';
+import { handlePublicDonations, handleAdminDonations, handlePublicFile } from './routes/donations.js';
+import { handleDrawing } from './routes/drawing.js';
+import { handleMatches } from './routes/matches.js';
+import { handleKnockout } from './routes/knockout.js';
 
 const VERSION = '3.0.0-dev';
 
@@ -23,6 +29,13 @@ async function handleApi(request, env, url) {
     return json({ ok: true, app: 'DominoX Online', version: VERSION, tables: r ? r.n : 0 });
   }
   if (path.startsWith('/api/auth/')) return handleAuth(request, env, path);
+  if (/^\/api\/public\/tournaments\/[0-9a-f-]{36}\/(donations|donate)$/.test(path)) return handlePublicDonations(request, env, path);
+  if (/^\/api\/(public|admin)\/tournaments\/[0-9a-f-]{36}\/(knockout|ko-deadlines)$/.test(path)) return handleKnockout(request, env, path);
+  if (path.startsWith('/api/public/')) return handlePublic(request, env, path);
+  if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/(donations|donation-settings|qris|prize)|donations\/)/.test(path)) return handleAdminDonations(request, env, path);
+  if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/registrants|registrants\/)/.test(path)) return handleAdminRegistrants(request, env, path);
+  if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/drawing|groups\/)/.test(path)) return handleDrawing(request, env, path);
+  if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/matches|matches\/)/.test(path)) return handleMatches(request, env, path);
   if (path.startsWith('/api/admin/tournaments')) return handleAdminTournaments(request, env, path);
   if (path.startsWith('/api/admin/series')) return handleAdminSeries(request, env, path);
 
@@ -32,6 +45,9 @@ async function handleApi(request, env, url) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/files/') && request.method === 'GET') {
+      try { return await handlePublicFile(env, url); } catch (err) { return errorResponse(err); }
+    }
     if (url.pathname.startsWith('/api/')) {
       try {
         return await handleApi(request, env, url);

@@ -72,3 +72,11 @@ test('turnamen: buat, ubah, status, batal, arsip, hapus', async () => {
   const log = await env.DB.prepare("SELECT COUNT(*) n FROM audit_log WHERE action LIKE 'tournament.%'").first();
   assert.ok(log.n >= 6, 'aktivitas tercatat');
 });
+
+test('teks banyak baris tetap tersimpan', async () => {
+  const env = await makeEnv(); const admin = client(env); await admin.login('admin@x.com');
+  const r = await admin('/api/admin/tournaments', { method: 'POST', body: { name: 'T\nX', fee_on: true, fee_amount: 5000, pay_info: 'BCA 1\r\nDANA 2\n\n\n\nQRIS', description: 'baris1\nbaris2' } });
+  assert.equal(r.data.tournament.name, 'T X', 'nama tetap satu baris');
+  assert.equal(r.data.tournament.fee.pay_info, 'BCA 1\nDANA 2\n\nQRIS');
+  assert.equal(r.data.tournament.description, 'baris1\nbaris2');
+});

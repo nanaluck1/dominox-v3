@@ -42,6 +42,7 @@ function readForm(body, existing) {
     on: bool(body.fee_on),
     amount: int(body.fee_amount, { min: 0, max: 10000000, label: 'Biaya daftar' }) || 0,
     hours: int(body.fee_hours, { min: 1, max: 168, label: 'Batas waktu bayar' }) || 6,
+    pay_info: str(body.pay_info, { max: 500, label: 'Info pembayaran', multiline: true }),
   };
   if (fee.on && fee.amount <= 0) throw new HttpError(400, 'Biaya daftar harus diisi bila biaya daftar diaktifkan.', 'invalid');
   const online = {
@@ -56,7 +57,7 @@ function readForm(body, existing) {
   };
   return {
     name,
-    description: str(body.description, { max: 2000, label: 'Keterangan' }) || null,
+    description: str(body.description, { max: 2000, label: 'Keterangan', multiline: true }) || null,
     series_id: str(body.series_id, { max: 40 }) || null,
     series_no: int(body.series_no, { min: 1, max: 999, label: 'Seri ke-' }),
     format: oneOf(body.format, ['group_knockout', 'knockout', 'league'], { label: 'Format', fallback: 'group_knockout' }),
@@ -64,6 +65,7 @@ function readForm(body, existing) {
     starts_at: dateTime(body.starts_at, { label: 'Tanggal mulai' }),
     ko_size: int(body.ko_size, { min: 2, max: 128, label: 'Jumlah tim babak gugur' }),
     reg_quota: int(body.reg_quota, { min: 2, max: 1024, label: 'Kuota pemain' }),
+    qualify_json: JSON.stringify({ ...(ex.qualify || {}), per_group: int(body.per_group, { min: 1, max: 8, label: 'Lolos per grup' }) || 2 }),
     organizer_name: str(body.organizer_name, { max: 120, label: 'Penyelenggara' }) || null,
     fee_json: JSON.stringify(fee),
     online_json: JSON.stringify(online),
@@ -112,10 +114,10 @@ export async function handleAdminTournaments(request, env, path) {
     const newId = uuid();
     await db.prepare(
       `INSERT INTO tournaments (id, name, description, series_id, series_no, format, group_mode, starts_at, ko_size, reg_quota,
-                                organizer_name, fee_json, online_json, status, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`
+                                organizer_name, fee_json, online_json, qualify_json, status, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`
     ).bind(newId, f.name, f.description, f.series_id, f.series_no, f.format, f.group_mode, f.starts_at, f.ko_size, f.reg_quota,
-      f.organizer_name, f.fee_json, f.online_json, user.id, nowIso(), nowIso()).run();
+      f.organizer_name, f.fee_json, f.online_json, f.qualify_json, user.id, nowIso(), nowIso()).run();
     await audit(db, { user_id: user.id, tournament_id: newId, action: 'tournament.create', entity: 'tournament', entity_id: newId, data: { name: f.name } });
     return json({ ok: true, tournament: toTournament(await getRow(db, newId)) }, 201);
   }
@@ -137,9 +139,9 @@ export async function handleAdminTournaments(request, env, path) {
     await checkSeries(db, f.series_id);
     await db.prepare(
       `UPDATE tournaments SET name = ?, description = ?, series_id = ?, series_no = ?, format = ?, group_mode = ?, starts_at = ?,
-              ko_size = ?, reg_quota = ?, organizer_name = ?, fee_json = ?, online_json = ?, updated_at = ? WHERE id = ?`
+              ko_size = ?, reg_quota = ?, organizer_name = ?, fee_json = ?, online_json = ?, qualify_json = ?, updated_at = ? WHERE id = ?`
     ).bind(f.name, f.description, f.series_id, f.series_no, f.format, f.group_mode, f.starts_at, f.ko_size, f.reg_quota,
-      f.organizer_name, f.fee_json, f.online_json, nowIso(), id).run();
+      f.organizer_name, f.fee_json, f.online_json, f.qualify_json, nowIso(), id).run();
     await audit(db, { user_id: user.id, tournament_id: id, action: 'tournament.update', entity: 'tournament', entity_id: id });
     return json({ ok: true, tournament: toTournament(await getRow(db, id)) });
   }

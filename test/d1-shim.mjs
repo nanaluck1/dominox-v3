@@ -1,6 +1,7 @@
 // D1 tiruan di atas node:sqlite — hanya untuk pengujian lokal
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
 class Stmt {
   constructor(db, sql) { this.db = db; this.sql = sql; this.args = []; }
@@ -13,7 +14,8 @@ class Stmt {
 export function makeD1(schemaPath) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON;');
-  db.exec(readFileSync(schemaPath, 'utf8'));
+  const files = statSync(schemaPath).isDirectory() ? readdirSync(schemaPath).filter((f) => f.endsWith('.sql')).sort().map((f) => join(schemaPath, f)) : [schemaPath];
+  for (const f of files) db.exec(readFileSync(f, 'utf8'));
   return {
     raw: db,
     prepare: (sql) => new Stmt(db, sql),

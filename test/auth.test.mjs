@@ -5,7 +5,7 @@ import worker from '../src/worker.js';
 import { sha256 } from '../src/lib/auth.js';
 
 const BASE = 'https://v3.dominox.test';
-const env = { DB: makeD1(new URL('../migrations/0001_init.sql', import.meta.url).pathname), ASSETS: { fetch: async () => new Response('asset') } };
+const env = { DB: makeD1(new URL('../migrations/', import.meta.url).pathname), ASSETS: { fetch: async () => new Response('asset') } };
 let cookie = '';
 async function call(path, { method = 'GET', body, origin, ck = cookie } = {}) {
   const headers = {};

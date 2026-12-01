@@ -1,6 +1,7 @@
 // Menu Turnamen (admin)
 import { api } from '../api.js';
 import { $, esc, toast, fmtDate, rupiah, statusBadge, STATUS, bindForm, formObject, toLocalInput, loading } from '../ui.js';
+import { openShare } from '../share.js';
 
 const NEXT = {
   draft: ['registration', 'ongoing', 'cancelled'],
@@ -44,6 +45,7 @@ export async function renderTournamentList(app, ctx) {
     if (!b) return;
     const t = tournaments.find((x) => x.id === b.dataset.id);
     try {
+      if (b.dataset.act === 'share') { openShare(t.id, { kind: 'info' }); return; }
       if (b.dataset.act === 'status') await changeStatus(t, b.dataset.to);
       else if (b.dataset.act === 'archive') await setArchive(t, b.dataset.on === '1');
       else if (b.dataset.act === 'delete') await removeTournament(t);
@@ -60,6 +62,7 @@ function tournamentCard(t, ctx) {
   const actions = [];
   if (ctx.isAdmin && !t.archived) {
     if (t.status !== 'cancelled') actions.push(`<a class="btn sm" href="#/turnamen/${t.id}">Ubah</a>`);
+    if (t.status !== 'cancelled') actions.push(`<button type="button" class="btn sm ok" data-act="share" data-id="${t.id}">📲 Bagikan</button>`);
     for (const to of NEXT[t.status] || []) {
       actions.push(`<button type="button" class="btn sm ${to === 'cancelled' ? 'danger' : 'alt'}" data-act="status" data-id="${t.id}" data-to="${to}">${esc(ACTION_LABEL[to])}</button>`);
     }
@@ -153,15 +156,19 @@ export async function renderTournamentForm(app, ctx, id) {
         <div class="field"><label for="f_mode">Sistem pertandingan grup</label><select id="f_mode" name="group_mode">${sel(t.group_mode, MODE_LABEL)}</select>
           <small>1 putaran 2 set: seri 1–1 = 1 poin; urutan klasemen: agregat, skor memasukkan, head-to-head.</small></div>
       </div>
-      <div class="field"><label for="f_ko">Jumlah tim babak gugur</label><input id="f_ko" name="ko_size" type="number" min="2" max="128" inputmode="numeric" value="${esc(t.ko_size)}" placeholder="Mis. 16"><small>Kosongkan bila belum ditentukan.</small></div>
+      <div class="row2">
+        <div class="field"><label for="f_pg">Lolos langsung per grup</label><input id="f_pg" name="per_group" type="number" min="1" max="8" inputmode="numeric" value="${esc((t.qualify && t.qualify.per_group) || 2)}"></div>
+        <div class="field"><label for="f_ko">Jumlah tim babak gugur</label><input id="f_ko" name="ko_size" type="number" min="2" max="128" inputmode="numeric" value="${esc(t.ko_size)}" placeholder="Mis. 16"><small>Bila lolos langsung kurang, ditambah peringkat berikutnya terbaik (rata-rata poin per laga).</small></div>
+      </div>
     </fieldset>
 
     <fieldset><legend>Pendaftaran</legend>
       <div class="field"><label for="f_quota">Kuota pemain</label><input id="f_quota" name="reg_quota" type="number" min="2" max="1024" inputmode="numeric" value="${esc(t.reg_quota)}"><small>Bila penuh, pendaftar berikutnya otomatis jadi cadangan.</small></div>
-      <label class="check"><input type="checkbox" name="fee_on" id="f_feeon"${fee.on ? ' checked' : ''}> Pakai biaya pendaftaran</label>
+      <label class="check"><input type="checkbox" name="fee_on" id="f_feeon"${fee.on ? ' checked' : ''}><span>Pakai biaya pendaftaran</span></label>
       <div class="row2" id="feeBox">
         <div class="field"><label for="f_fee">Biaya daftar (Rp)</label><input id="f_fee" name="fee_amount" type="number" min="0" step="1000" inputmode="numeric" value="${esc(fee.amount)}"></div>
-        <div class="field"><label for="f_feeh">Batas waktu bayar (jam)</label><input id="f_feeh" name="fee_hours" type="number" min="1" max="168" inputmode="numeric" value="${esc(fee.hours || 6)}"></div>
+        <div class="field"><label for="f_feeh">Batas waktu bayar (jam)</label><input id="f_feeh" name="fee_hours" type="number" min="1" max="168" inputmode="numeric" value="${esc(fee.hours || 6)}"><small>Lewat batas → gugur, cadangan naik.</small></div>
+        <div class="field span2"><label for="f_pay">Info pembayaran untuk peserta</label><textarea id="f_pay" name="pay_info" rows="3" maxlength="500" placeholder="Mis. BCA 1234567890 a.n. Nana&#10;DANA 0812xxxx a.n. Nana">${esc(fee.pay_info)}</textarea></div>
       </div>
     </fieldset>
 
@@ -170,8 +177,8 @@ export async function renderTournamentForm(app, ctx, id) {
         <div class="field"><label for="f_play">Patokan jam main</label><input id="f_play" name="play_time" maxlength="40" value="${esc(on.play_time || '20.00 WIB')}"></div>
         <div class="field"><label for="f_gdl">Batas waktu fase grup (WIB)</label><input id="f_gdl" name="group_deadline" type="datetime-local" value="${toLocalInput(on.group_deadline)}"></div>
       </div>
-      <label class="check"><input type="checkbox" name="auto_double_wo"${on.auto_double_wo ? ' checked' : ''}> Laga tanpa hasil sampai batas waktu otomatis <b>WO ganda</b></label>
-      <label class="check"><input type="checkbox" name="gardu_on" id="f_garduon"${on.gardu_on ? ' checked' : ''}> Wajib main lewat link gardu HGI</label>
+      <label class="check"><input type="checkbox" name="auto_double_wo"${on.auto_double_wo ? ' checked' : ''}><span>Laga tanpa hasil sampai batas waktu otomatis <b>WO ganda</b></span></label>
+      <label class="check"><input type="checkbox" name="gardu_on" id="f_garduon"${on.gardu_on ? ' checked' : ''}><span>Wajib main lewat link gardu HGI</span></label>
       <div class="row2" id="garduBox">
         <div class="field"><label for="f_gid">ID gardu</label><input id="f_gid" name="gardu_id" maxlength="30" value="${esc(on.gardu_id)}"></div>
         <div class="field"><label for="f_glink">Link join gardu</label><input id="f_glink" name="gardu_link" type="url" value="${esc(on.gardu_link)}"></div>

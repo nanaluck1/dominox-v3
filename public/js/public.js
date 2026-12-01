@@ -1,0 +1,372 @@
+// DominoX Online v3 — halaman publik: info turnamen & pendaftaran online
+import { api } from './api.js';
+import { $, esc, toast, fmtDate, rupiah, bindForm, loading, prizeTable, standingsTable, bracketHtml, podiumHtml, seriesTable } from './ui.js';
+
+const app = $('app');
+const MY_KEY = 'dx3.myreg';
+
+// Pendaftaran saya disimpan di HP ini: { [tournamentId]: { id, account } }
+function myRegs() { try { return JSON.parse(localStorage.getItem(MY_KEY) || '{}') || {}; } catch { return {}; } }
+function saveMyReg(tid, reg) { const all = myRegs(); all[tid] = { id: reg.id, account: reg.account_name }; try { localStorage.setItem(MY_KEY, JSON.stringify(all)); } catch { /* abaikan */ } }
+function forgetMyReg(tid) { const all = myRegs(); delete all[tid]; try { localStorage.setItem(MY_KEY, JSON.stringify(all)); } catch { /* abaikan */ } }
+
+const STATUS_PUB = { registration: ['Pendaftaran dibuka', 'st-reg'], ongoing: ['Sedang berjalan', 'st-live'], completed: ['Selesai', 'st-done'] };
+const FEE_PUB = { unpaid: 'belum bayar', claimed: 'menunggu verifikasi', paid: 'lunas', waived: 'lunas' };
+
+function badge(t) {
+  const s = STATUS_PUB[t.status] || [t.status, ''];
+  const full = t.status === 'registration' && t.reg_quota && t.main_count >= t.reg_quota;
+  return `<span class="status ${s[1]}">${esc(full ? 'Kuota penuh · daftar cadangan' : s[0])}</span>`;
+}
+
+function seriesLine(t) {
+  return t.series_name ? `${esc(t.series_name)}${t.series_no ? ' · Seri #' + t.series_no : ''}` : '';
+}
+
+// ---------- Beranda: daftar turnamen ----------
+async function renderHome() {
+  loading(app);
+  const { tournaments } = await api('/api/public/tournaments');
+  if (!tournaments.length) {
+    app.innerHTML = '<div class="empty card"><b>Belum ada turnamen</b><p class="muted">Pantau terus grup WhatsApp untuk info turnamen berikutnya.</p></div>';
+    return;
+  }
+  const mine = myRegs();
+  app.innerHTML = tournaments.map((t) => {
+    const slots = t.reg_quota ? Math.max(0, t.reg_quota - t.main_count) : null;
+    return `
+    <article class="card t-card pub-card">
+      <div class="t-top"><div><div class="muted small">${seriesLine(t)}</div><h3>${esc(t.name)}</h3></div>${badge(t)}</div>
+      <dl class="t-meta">
+        <div><dt>Mulai</dt><dd>${esc(fmtDate(t.starts_at))}</dd></div>
+        <div><dt>Peserta</dt><dd>${t.main_count}${t.reg_quota ? '/' + t.reg_quota + ' pemain' : ' pemain'}${t.reserve_count ? ` <small class="muted">+${t.reserve_count} cadangan</small>` : ''}</dd></div>
+        <div><dt>Biaya daftar</dt><dd>${t.fee.on ? esc(rupiah(t.fee.amount)) : 'Gratis'}</dd></div>
+      </dl>
+      ${t.reg_open && slots !== null ? `<p class="small muted" style="margin:10px 0 0">${slots ? `Sisa <b>${slots}</b> slot pemain utama. Siapa cepat dia dapat.` : 'Kuota pemain utama penuh. Pendaftar baru masuk daftar cadangan.'}</p>` : ''}
+      <div class="t-actions">
+        ${t.reg_open && !mine[t.id] ? `<a class="btn" href="#/t/${t.id}/daftar">${slots === 0 ? 'Daftar Cadangan' : 'Daftar Sekarang'}</a>` : ''}
+        ${mine[t.id] ? `<a class="btn" href="#/t/${t.id}">Status pendaftaran saya</a>` : ''}
+        <a class="btn alt" href="#/t/${t.id}">Lihat peserta</a>
+      </div>
+    </article>`;
+  }).join('');
+}
+
+// ---------- Detail turnamen: info, status saya, daftar peserta ----------
+async function renderTournament(tid) {
+  loading(app);
+  const data = await api(`/api/public/tournaments/${tid}/registrants`);
+  const t = data.tournament;
+  const mine = myRegs()[tid];
+  app.innerHTML = `
+  <a class="back" href="#/">← Semua turnamen</a>
+  <section class="card">
+    <div class="t-top"><div><div class="muted small">${seriesLine(t)}</div><h1 class="t-title">${esc(t.name)}</h1></div>${badge(t)}</div>
+    <dl class="t-meta">
+      <div><dt>Mulai</dt><dd>${esc(fmtDate(t.starts_at))}</dd></div>
+      ${t.play_time ? `<div><dt>Jam main</dt><dd>${esc(t.play_time)}</dd></div>` : ''}
+      ${t.group_deadline ? `<div><dt>Batas fase grup</dt><dd>${esc(fmtDate(t.group_deadline))}</dd></div>` : ''}
+      <div><dt>Biaya daftar</dt><dd>${t.fee.on ? esc(rupiah(t.fee.amount)) : 'Gratis'}</dd></div>
+    </dl>
+    ${t.description ? `<p class="pre">${esc(t.description)}</p>` : ''}
+    ${t.reg_open && !mine ? `<div class="t-actions"><a class="btn block" href="#/t/${tid}/daftar">${t.reg_quota && t.main_count >= t.reg_quota ? 'Daftar Cadangan' : 'Daftar Sekarang'}</a></div>` : ''}
+  </section>
+  <div id="mine"></div>
+  <div id="ko"></div>
+  <div id="grp"></div>
+  <div id="don"></div>
+  <section class="card">
+    <div class="page-head"><h2 class="h2">Pemain utama <small class="muted">${data.main.length}${t.reg_quota ? '/' + t.reg_quota : ''}</small></h2></div>
+    <input id="pq" type="search" placeholder="Cari nama atau akun HGI…" autocomplete="off" class="search">
+    <div id="plist"></div>
+  </section>
+  ${t.series_id ? `<details class="card fold top" id="ju"><summary class="h2">🏅 Klasemen Juara Umum</summary><div id="juBody"><p class="muted">Memuat…</p></div></details>` : ''}`;
+  if (t.series_id) $('ju').addEventListener('toggle', () => { if ($('ju').open && !$('ju').dataset.done) { $('ju').dataset.done = 1; renderSeriesBody(t.series_id, $('juBody')); } });
+  const drawList = () => {
+    const q = $('pq').value.trim().toLowerCase();
+    const f = (r) => !q || [r.nickname, r.account_name, r.domicile].some((v) => String(v || '').toLowerCase().includes(q));
+    const li = (r, i, pre) => `<li><span class="no">${pre}${i + 1}</span><span class="nm"><b>${esc(r.nickname)}</b><small>${esc(r.account_name)}${r.domicile ? ' · ' + esc(r.domicile) : ''}</small></span>${t.fee.on && !pre && r.fee_status !== 'none' ? `<span class="fee ${r.fee_status}">${esc(FEE_PUB[r.fee_status] || '')}</span>` : ''}</li>`;
+    const mains = data.main.map((r, i) => (f(r) ? li(r, i, '') : '')).join('');
+    const res = data.reserve.map((r, i) => (f(r) ? li(r, i, 'C') : '')).join('');
+    $('plist').innerHTML = (mains ? `<ol class="plist">${mains}</ol>` : `<p class="muted">${q ? 'Tidak ditemukan.' : 'Belum ada pendaftar.'}</p>`)
+      + (data.reserve.length ? `<h3 class="h3">Cadangan <small class="muted">${data.reserve.length}</small></h3>${res ? `<ol class="plist">${res}</ol>` : '<p class="muted">Tidak ditemukan.</p>'}` : '');
+  };
+  $('pq').oninput = drawList;
+  drawList();
+  if (mine) renderMine(tid, mine);
+  renderDonationSection(tid);
+  renderGroups(tid);
+  renderKnockoutPublic(tid);
+}
+
+// Klasemen Juara Umum (dimuat hanya saat dibuka, hemat kuota)
+async function renderSeriesBody(sid, box, full = false) {
+  try {
+    const sc = await api(`/api/public/series/${sid}`);
+    const s = sc.series;
+    box.innerHTML = `
+      <p class="muted small">${full ? '' : `${esc(s.name)}${s.season_name ? ' · ' + esc(s.season_name) : ''} · `}${sc.done}${s.season_size ? ' dari ' + s.season_size : ''} seri selesai</p>
+      ${seriesTable(sc)}
+      <details class="fold"><summary>Cara hitung poin</summary><ul class="explain small">${sc.explain.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>
+      ${full ? '' : `<p class="small"><a href="#/seri/${sid}">Buka halaman Juara Umum →</a></p>`}`;
+    return sc;
+  } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
+
+async function renderSeriesPage(sid) {
+  app.innerHTML = '<a class="back" href="#/">← Beranda</a><section class="card"><h1 class="t-title" id="juT">Juara Umum</h1><div id="juBody"><p class="muted">Memuat…</p></div></section>';
+  const sc = await renderSeriesBody(sid, $('juBody'), true);
+  if (sc) $('juT').textContent = `Juara Umum · ${sc.series.name}${sc.series.season_name ? ' ' + sc.series.season_name : ''}`;
+}
+
+async function renderKnockoutPublic(tid) {
+  let ko;
+  try { ko = await api(`/api/public/tournaments/${tid}/knockout`); } catch { return; }
+  if (!ko.exists) return;
+  $('ko').innerHTML = `
+  ${ko.complete ? `<section class="card"><h2 class="h2">🏆 Juara</h2>${podiumHtml(ko)}</section>` : ''}
+  <section class="card"><h2 class="h2">Babak Gugur <small class="muted">${ko.done}/${ko.total} laga</small></h2>${bracketHtml(ko)}</section>`;
+}
+
+// ---------- Grup & jadwal fase grup ----------
+async function renderGroups(tid) {
+  let d;
+  try { d = await api(`/api/public/tournaments/${tid}/groups`); } catch { return; }
+  if (!d.ready || !d.groups.length) return;
+  const box = $('grp');
+  const fold = d.ko_started;
+  box.innerHTML = `
+  <section class="card">
+    ${fold ? '<details class="fold top"><summary class="h2">Fase Grup <small class="muted">(klik untuk lihat)</small></summary>' : ''}
+    <h2 class="h2"${fold ? ' hidden' : ''}>Fase Grup <small class="muted">${d.groups.length} grup · ${d.done}/${d.total} laga</small></h2>
+    ${d.complete ? `<p class="ok-text small"><b>Fase grup selesai.</b> ✓ = lolos ke babak gugur.</p>` : ''}
+    <div class="groups pub">${d.groups.map((g) => {
+      const name = Object.fromEntries(g.pairs.map((p) => [p.id, p.name]));
+      const rounds = [...new Set(g.matches.map((x) => x.round))];
+      return `
+      <div class="group">
+        <div class="gh"><b>${esc(g.name)}</b><small class="muted">${g.matches.filter((x) => ['finished', 'walkover', 'double_wo'].includes(x.status)).length}/${g.matches.length} laga</small></div>
+        ${standingsTable(g.standings, { twoSets: d.group_mode === 'two_sets', qualified: d.qualification && d.qualification.qualified })}
+        <details class="fold"><summary>Jadwal &amp; hasil</summary>
+          ${rounds.map((r) => `<div class="rnd">Putaran ${r}</div>${g.matches.filter((x) => x.round === r).map((x) => {
+            const done = ['finished', 'walkover', 'double_wo'].includes(x.status);
+            const sc = x.status === 'double_wo' ? 'WO' : x.sets ? x.sets.map((v) => v.join('–')).join(' · ') : `${x.score_a ?? '-'} – ${x.score_b ?? '-'}`;
+            return `<div class="mrow${done ? ' done' : ''}"><span class="${x.winner === 'a' ? 'w' : ''}">${esc(name[x.a] || '?')}</span><span class="sc">${done ? esc(sc) : 'vs'}</span><span class="${x.winner === 'b' ? 'w' : ''}">${esc(name[x.b] || '?')}</span></div>${x.note ? `<div class="mnote">${esc(x.note)}</div>` : ''}`;
+          }).join('')}`).join('')}
+          ${g.matches[0] && g.matches[0].deadline ? `<p class="small muted">Batas waktu fase grup: <b>${esc(fmtDate(g.matches[0].deadline))}</b></p>` : ''}
+        </details>
+      </div>`;
+    }).join('')}</div>
+    ${fold ? '</details>' : ''}
+  </section>`;
+}
+
+// ---------- Donasi hadiah ----------
+async function renderDonationSection(tid) {
+  const box = $('don');
+  let d;
+  try { d = await api(`/api/public/tournaments/${tid}/donations`); } catch { return; }
+  if (!d.settings.open && !d.confirmed.length && !d.pending.length) return;
+  const li = (x, i) => `<li><span class="no">${i + 1}</span><span class="nm"><b>${esc(x.name)}</b></span>${x.amount != null ? `<span class="amt">${esc(rupiah(x.amount))}</span>` : ''}</li>`;
+  box.innerHTML = `
+  <section class="card">
+    <div class="page-head"><h2 class="h2">Donasi Hadiah</h2>${d.settings.open ? `<a class="btn sm" href="#/t/${tid}/donasi">💝 Donasi</a>` : '<span class="status st-draft">Donasi ditutup</span>'}</div>
+    ${prizeTable(d.prize)}
+    <p class="small muted">Hadiah menyesuaikan donasi yang terkumpul dan sudah diverifikasi panitia.</p>
+    <details class="fold"${d.confirmed.length <= 10 ? ' open' : ''}><summary>Donatur terverifikasi <small class="muted">${d.totals.confirmed_count} · ${esc(rupiah(d.totals.confirmed))}</small></summary>
+      ${d.confirmed.length ? `<ol class="plist">${d.confirmed.map(li).join('')}</ol>` : '<p class="muted small">Belum ada.</p>'}</details>
+    ${d.pending.length ? `<details class="fold"><summary>Menunggu verifikasi <small class="muted">${d.totals.pending_count}${d.settings.show_amounts ? ' · ' + esc(rupiah(d.totals.pending)) : ''}</small></summary><ol class="plist">${d.pending.map(li).join('')}</ol></details>` : ''}
+  </section>`;
+}
+
+async function renderDonate(tid) {
+  loading(app);
+  const [{ tournament: t }, d] = await Promise.all([api(`/api/public/tournaments/${tid}/registrants`), api(`/api/public/tournaments/${tid}/donations`)]);
+  const s = d.settings;
+  if (!s.open) { app.innerHTML = `<a class="back" href="#/t/${tid}">← Kembali</a><div class="card empty"><b>Donasi sudah ditutup</b></div>`; return; }
+  const mine = myRegs()[tid];
+  app.innerHTML = `
+  <a class="back" href="#/t/${tid}">← Kembali</a>
+  <section class="card">
+    <div class="muted small">${esc(t.name)}</div>
+    <h1 class="t-title">💝 Donasi Hadiah</h1>
+    ${s.info ? `<p class="pre">${esc(s.info)}</p>` : '<p class="muted">Donasi seikhlasnya untuk hadiah para juara. Terima kasih!</p>'}
+    <div class="pay-ways">
+      ${s.bca ? `<div class="pay-info"><small>BCA</small>${esc(s.bca)}</div>` : ''}
+      ${s.dana ? `<div class="pay-info"><small>DANA</small>${esc(s.dana)}</div>` : ''}
+      ${s.qris_url ? `<div class="qris-pub"><small>QRIS</small><img src="${esc(s.qris_url)}" alt="QRIS donasi" loading="lazy"></div>` : ''}
+    </div>
+    <form id="donForm" novalidate>
+      <div class="field"><label for="dName">Nama donatur *</label><input id="dName" name="donor_name" maxlength="60" required></div>
+      <div class="row2">
+        <div class="field"><label for="dAmt">Nominal (Rp) *</label><input id="dAmt" name="amount" type="number" min="1000" step="1000" inputmode="numeric" required placeholder="Mis. 20000"></div>
+        <div class="field"><label for="dM">Dikirim lewat</label><select id="dM" name="method">${s.bca ? '<option>BCA</option>' : ''}${s.dana ? '<option>DANA</option>' : ''}${s.qris_url ? '<option>QRIS</option>' : ''}<option>Lainnya</option></select></div>
+      </div>
+      <div class="field"><label for="dP">Foto bukti transfer <small class="muted">(disarankan)</small></label><input id="dP" name="photo" type="file" accept="image/*"></div>
+      <label class="check"><input type="checkbox" name="is_anonymous"><span>Sembunyikan nama saya (tampil sebagai <b>Hamba Allah</b>)</span></label>
+      <div class="msg"></div>
+      <button class="btn block" type="submit">Kirim Donasi</button>
+    </form>
+  </section>`;
+  if (mine) {
+    try { const r = (await api(`/api/public/registrants/${mine.id}?account=${encodeURIComponent(mine.account)}`)).registrant; $('dName').value = r.nickname; } catch { /* abaikan */ }
+  }
+  bindForm($('donForm'), async (fd) => {
+    const amt = Number(fd.get('amount'));
+    if (!amt || amt < 1000) throw new Error('Nominal minimal Rp1.000.');
+    const body = new FormData();
+    for (const k of ['donor_name', 'amount', 'method']) body.set(k, fd.get(k));
+    body.set('is_anonymous', $('donForm').is_anonymous.checked ? 'true' : 'false');
+    const f = fd.get('photo');
+    if (f && f.size) body.set('photo', await shrinkImage(f), 'bukti.jpg');
+    if (mine) { body.set('registrant_id', mine.id); body.set('account', mine.account); }
+    const res = await fetch(`/api/public/tournaments/${tid}/donate`, { method: 'POST', body });
+    const out = await res.json().catch(() => null);
+    if (!res.ok || !out || !out.ok) throw new Error((out && out.error) || 'Gagal mengirim donasi.');
+    toast('Terima kasih! Donasi Anda menunggu verifikasi panitia.', 4500);
+    location.hash = `#/t/${tid}`;
+  });
+}
+
+async function renderMine(tid, mine) {
+  const box = $('mine');
+  let reg;
+  try {
+    reg = (await api(`/api/public/registrants/${mine.id}?account=${encodeURIComponent(mine.account)}`)).registrant;
+  } catch (err) {
+    if (err.status === 404) { forgetMyReg(tid); return; }
+    box.innerHTML = `<section class="card"><p class="muted">${esc(err.message)}</p></section>`;
+    return;
+  }
+  box.innerHTML = myStatusCard(reg);
+  const form = $('proofForm');
+  if (form) {
+    bindForm(form, async (fd) => {
+      const file = fd.get('photo');
+      if (!file || !file.size) throw new Error('Pilih foto bukti transfer dulu.');
+      const small = await shrinkImage(file);
+      const body = new FormData();
+      body.set('account', mine.account); body.set('method', fd.get('method')); body.set('photo', small, 'bukti.jpg');
+      const res = await fetch(`/api/public/registrants/${mine.id}/proof`, { method: 'POST', body });
+      const out = await res.json().catch(() => null);
+      if (!res.ok || !out || !out.ok) throw new Error((out && out.error) || 'Gagal mengunggah bukti.');
+      toast('Bukti terkirim. Panitia akan memverifikasi.');
+      box.innerHTML = myStatusCard(out.registrant);
+    });
+  }
+}
+
+function myStatusCard(r) {
+  let status; let cls;
+  if (r.dropped) { status = r.fee_status === 'expired' ? 'Gugur — tidak membayar sampai batas waktu' : 'Tidak aktif'; cls = 'st-cancel'; }
+  else if (r.is_reserve) { status = `Cadangan nomor ${r.position}`; cls = 'st-done'; }
+  else { status = `Pemain utama nomor ${r.position}`; cls = 'st-live'; }
+  const needPay = !r.dropped && !r.is_reserve && r.fee_amount > 0 && ['unpaid', 'claimed'].includes(r.fee_status);
+  const payBlock = needPay ? `
+    <div class="pay">
+      ${r.fee_status === 'claimed'
+        ? '<p class="ok-text"><b>Bukti transfer sudah dikirim.</b> Menunggu verifikasi panitia. Anda bisa mengirim ulang bila salah foto.</p>'
+        : `<p><b>Bayar ${esc(rupiah(r.fee_amount))}</b> paling lambat <b>${esc(fmtDate(r.fee_due))}</b>. Lewat batas waktu, pendaftaran otomatis gugur dan digantikan cadangan.</p>`}
+      ${r.fee_reject_note && r.fee_status === 'unpaid' ? `<p class="err-text">Bukti sebelumnya ditolak: ${esc(r.fee_reject_note)}</p>` : ''}
+      ${r.pay_info ? `<div class="pay-info">${esc(r.pay_info)}</div>` : ''}
+      <form id="proofForm" novalidate>
+        <div class="row2">
+          <div class="field"><label for="pm">Dibayar lewat</label><select id="pm" name="method"><option>BCA</option><option>DANA</option><option>QRIS</option><option>Lainnya</option></select></div>
+          <div class="field"><label for="pp">Foto bukti transfer</label><input id="pp" name="photo" type="file" accept="image/*" required></div>
+        </div>
+        <div class="msg"></div>
+        <button class="btn block" type="submit">Kirim Bukti Transfer</button>
+      </form>
+    </div>` : '';
+  const paid = !r.dropped && !r.is_reserve && ['paid', 'waived'].includes(r.fee_status) ? '<p class="ok-text"><b>Pembayaran lunas.</b> Terima kasih!</p>' : '';
+  const pairBox = r.pair ? `
+    <div class="note ok">
+      <div><b>Pasangan Anda:</b> ${esc(r.pair.name)}${r.pair.partner ? ` <small class="muted">(rekan: ${esc(r.pair.partner.nickname)} · ${esc(r.pair.partner.account_name)})</small>` : ''}</div>
+      ${r.pair.group_name ? `<div><b>${esc(r.pair.group_name)}</b></div>` : ''}
+      ${r.pair.group_wa_link ? `<a class="btn sm" href="${esc(r.pair.group_wa_link)}" target="_blank" rel="noopener">Gabung grup WA ${esc(r.pair.group_name || '')}</a>` : ''}
+    </div>` : '';
+  const gardu = r.gardu && !r.dropped ? `
+    <div class="note">
+      <b>Wajib main lewat Gardu PORDI Depok di HGI</b>${r.gardu.id ? ` (ID Gardu ${esc(r.gardu.id)})` : ''}. Hasil pertandingan lewat link biasa tidak sah.
+      ${r.gardu.link ? `<a class="btn sm alt" href="${esc(r.gardu.link)}" target="_blank" rel="noopener">Join gardu</a>` : ''}
+    </div>` : '';
+  return `
+  <section class="card mine">
+    <h2 class="h2">Pendaftaran saya</h2>
+    <p style="margin:0 0 4px"><b>${esc(r.nickname)}</b> <span class="muted">${esc(r.account_name)}</span></p>
+    <span class="status ${cls}">${esc(status)}</span>
+    ${r.is_reserve && !r.dropped ? '<p class="small muted">Cadangan otomatis naik bila ada pemain utama yang gugur. Cadangan belum perlu membayar.</p>' : ''}
+    ${pairBox}${paid}${payBlock}${gardu}
+  </section>`;
+}
+
+// Perkecil foto sebelum diunggah (hemat kuota & penyimpanan)
+async function shrinkImage(file, max = 1280) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise((ok) => c.toBlob((b) => ok(b || file), 'image/jpeg', 0.82));
+  } catch {
+    return file;
+  }
+}
+
+// ---------- Form pendaftaran ----------
+async function renderRegister(tid) {
+  loading(app);
+  const { tournament: t } = await api(`/api/public/tournaments/${tid}/registrants`);
+  if (myRegs()[tid]) { location.replace(`#/t/${tid}`); return; }
+  if (!t.reg_open) {
+    app.innerHTML = `<a class="back" href="#/t/${tid}">← Kembali</a><div class="card empty"><b>Pendaftaran sudah ditutup</b></div>`;
+    return;
+  }
+  const full = t.reg_quota && t.main_count >= t.reg_quota;
+  app.innerHTML = `
+  <a class="back" href="#/t/${tid}">← Kembali</a>
+  <section class="card">
+    <div class="muted small">${seriesLine(t)}</div>
+    <h1 class="t-title">${full ? 'Daftar Cadangan' : 'Daftar'} · ${esc(t.name)}</h1>
+    <p class="muted small">Daftar perorangan. Pasangan akan diacak oleh panitia.${t.fee.on ? ` Biaya daftar <b>${esc(rupiah(t.fee.amount))}</b>, dibayar setelah terdaftar (batas ${t.fee.hours} jam).` : ''}${full ? ' <b>Kuota pemain utama sudah penuh</b> — Anda akan masuk daftar cadangan.' : ''}</p>
+    <form id="regForm" novalidate autocomplete="on">
+      <div class="field"><label for="rNick">Nama panggilan *</label><input id="rNick" name="nickname" maxlength="40" required autocomplete="nickname"></div>
+      <div class="field"><label for="rAcc">Nama akun HGI *</label><input id="rAcc" name="account_name" maxlength="40" required autocomplete="off" autocapitalize="off" spellcheck="false">
+        <small>Tulis persis seperti di aplikasi HGI. Dipakai untuk poin Juara Umum.</small></div>
+      <div class="field"><label for="rDom">Domisili / klub *</label><input id="rDom" name="domicile" maxlength="60" required></div>
+      <div class="msg"></div>
+      <button class="btn block" type="submit">${full ? 'Daftar sebagai Cadangan' : 'Kirim Pendaftaran'}</button>
+    </form>
+  </section>`;
+  bindForm($('regForm'), async (fd) => {
+    const body = { nickname: fd.get('nickname'), account_name: fd.get('account_name'), domicile: fd.get('domicile') };
+    if (!confirm(`Pastikan nama akun HGI sudah benar:\n\n${String(body.account_name).trim()}\n\nLanjutkan?`)) return;
+    const r = await api(`/api/public/tournaments/${tid}/register`, { method: 'POST', body });
+    saveMyReg(tid, r.registrant);
+    toast(r.registrant.is_reserve ? 'Terdaftar sebagai cadangan.' : 'Pendaftaran berhasil!');
+    location.hash = `#/t/${tid}`;
+  });
+}
+
+// ---------- Navigasi ----------
+async function route() {
+  const hash = location.hash || '#/';
+  let m;
+  try {
+    if ((m = hash.match(/^#\/t\/([0-9a-f-]{36})\/daftar$/))) await renderRegister(m[1]);
+    else if ((m = hash.match(/^#\/t\/([0-9a-f-]{36})\/donasi$/))) await renderDonate(m[1]);
+    else if ((m = hash.match(/^#\/t\/([0-9a-f-]{36})$/))) await renderTournament(m[1]);
+    else if ((m = hash.match(/^#\/seri\/([0-9a-f-]{36})$/))) await renderSeriesPage(m[1]);
+    else await renderHome();
+    window.scrollTo(0, 0);
+  } catch (err) {
+    app.innerHTML = `<section class="card empty"><b>${err.status === 404 ? 'Turnamen tidak ditemukan' : 'Gagal memuat'}</b><p class="muted">${esc(err.message)}</p><a class="btn" href="#/">Ke beranda</a></section>`;
+  }
+}
+window.addEventListener('hashchange', route);
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+route();

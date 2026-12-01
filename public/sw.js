@@ -3,8 +3,8 @@
  * - Halaman: ambil dari internet dulu, salinan HP dipakai saat offline
  * - CSS/JS/ikon: dari simpanan HP, diperbarui di latar belakang
  */
-const VERSION = 'dx3-v2';
-const SHELL = ['/', '/index.html', '/css/app.css', '/js/app.js', '/js/api.js', '/js/ui.js', '/js/views/tournaments.js', '/js/views/series.js', '/manifest.json', '/favicon.png', '/icons/icon-192.png', '/icons/icon-512.png'];
+const VERSION = 'dx3-v9';
+const SHELL = ['/', '/index.html', '/admin/', '/css/app.css', '/js/public.js', '/js/admin.js', '/js/api.js', '/js/ui.js', '/js/views/tournaments.js', '/js/views/series.js', '/js/views/registrants.js', '/js/views/donations.js', '/js/views/drawing.js', '/js/views/scores.js', '/js/views/knockout.js', '/js/share.js', '/js/share-text.js', '/js/share-image.js', '/manifest.json', '/favicon.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => null)))).then(() => self.skipWaiting()));
@@ -18,8 +18,9 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/files/')) return;
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then((r) => { if (r.ok) caches.open(VERSION).then((c) => c.put('/', r.clone())); return r; })
-      .catch(() => caches.match('/').then((r) => r || new Response('Offline', { status: 503 }))));
+    const page = url.pathname.startsWith('/admin') ? '/admin/' : '/';
+    e.respondWith(fetch(req).then((r) => { if (r.ok) caches.open(VERSION).then((c) => c.put(page, r.clone())); return r; })
+      .catch(() => caches.match(page).then((r) => r || new Response('Offline', { status: 503 }))));
     return;
   }
   e.respondWith(caches.open(VERSION).then(async (c) => {
