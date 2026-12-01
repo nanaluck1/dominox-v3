@@ -56,6 +56,18 @@ export async function computeSeries(db, series) {
     return o;
   };
   let fund = 0; const fundBy = [];
+  // Riwayat seri dari luar v3 (impor) — dihitung sama seperti turnamen selesai
+  const events = (await db.prepare('SELECT * FROM series_events WHERE series_id = ? ORDER BY COALESCE(series_no, 999), created_at').bind(series.id).all()).results;
+  for (const ev of events) {
+    if (ev.fund) { fund += ev.fund; fundBy.push({ name: ev.name, amount: ev.fund }); }
+    const res = (await db.prepare('SELECT account_name, nickname, place, wo FROM series_event_results WHERE event_id = ?').bind(ev.id).all()).results;
+    for (const r of res) {
+      const o = get(keyOf(r.account_name), r.nickname, r.account_name);
+      if (o.history.some((h) => h.tournament_id === 'imp:' + ev.id)) continue;
+      o.events++; o.counts[r.place] = (o.counts[r.place] || 0) + 1; o.arr.push(points[r.place] || 0); o.wo += r.wo || 0;
+      o.history.push({ tournament_id: 'imp:' + ev.id, name: ev.name, series_no: ev.series_no, place: r.place, points: points[r.place] || 0, imported: true });
+    }
+  }
   for (const t of tours) {
     // Dana Juara Umum dari potongan setiap seri
     const don = await db.prepare("SELECT COALESCE(SUM(amount),0) AS s FROM donations WHERE tournament_id = ? AND status = 'confirmed'").bind(t.id).first();
@@ -109,7 +121,8 @@ export async function computeSeries(db, series) {
   return {
     series: { id: series.id, name: series.name, season_name: series.season_name, season_size: series.season_size, description: series.description },
     points, cfg, tours: tours.map((t) => ({ id: t.id, name: t.name, series_no: t.series_no, status: t.status })),
-    done: tours.filter((t) => t.status === 'completed').length, list, fund, fund_by: fundBy, champions: champs,
+    events: events.map((e) => ({ id: e.id, name: e.name, series_no: e.series_no, fund: e.fund, source: e.source })),
+    done: tours.filter((t) => t.status === 'completed').length + events.length, list, fund, fund_by: fundBy, champions: champs,
   };
 }
 
@@ -127,4 +140,12 @@ export function explainLines(sc) {
   if (c.split && c.split.some(Boolean)) L.push(`Dana ${c.fund || 'Juara Umum'} dibagi untuk 3 besar Juara Umum: ${c.split.map((x, i) => `${i + 1}. ${x}%`).join(', ')}.`);
   if (sc.series.description) L.push(sc.series.description);
   return L;
+}
+
+// "J1", "Juara 1", "8 besar", "16B", "ikut" → kode posisi
+export function parsePlace(v) {
+  const s = String(v || '').toLowerCase().replace(/\s+/g, '');
+  const m = { j1: 'j1', juara1: 'j1', '1': 'j1', j2: 'j2', juara2: 'j2', '2': 'j2', j3: 'j3', juara3: 'j3', '3': 'j3', j4: 'j4', juara4: 'j4', '4': 'j4',
+    qf: 'qf', '8b': 'qf', '8besar': 'qf', perempat: 'qf', perempatfinal: 'qf', r16: 'r16', '16b': 'r16', '16besar': 'r16', play: 'play', ikut: 'play', ikutbermain: 'play' };
+  return m[s] || null;
 }

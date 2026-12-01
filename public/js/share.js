@@ -7,7 +7,7 @@ import { renderCard, canvasToFile } from './share-image.js';
 const DONE = ['finished', 'walkover', 'double_wo'];
 const KINDS = {
   info: 'Info & link pendaftaran', klasemen: 'Klasemen grup', jadwal: 'Jadwal & hasil grup', pengingat: 'Pengingat batas waktu',
-  bagan: 'Bagan babak gugur', juara: 'Juara & hadiah', donasi: 'Rekap donasi & hadiah',
+  bagan: 'Bagan babak gugur', juara: 'Juara & hadiah', donasi: 'Rekap donasi & hadiah', peserta: 'Daftar peserta', drawing: 'Hasil drawing (pasangan & grup)',
 };
 
 async function loadData(tid) {
@@ -16,8 +16,9 @@ async function loadData(tid) {
   if (!t) throw new Error('Turnamen tidak ditemukan.');
   const pub = ['registration', 'ongoing', 'completed'].includes(t.status) && !t.archived;
   const safe = (p) => (pub ? api(p).catch(() => null) : Promise.resolve(null));
-  const [gs, ko, don] = await Promise.all([safe(`/api/public/tournaments/${tid}/groups`), safe(`/api/public/tournaments/${tid}/knockout`), safe(`/api/public/tournaments/${tid}/donations`)]);
-  return { t, gs: gs && gs.ready ? gs : null, ko: ko && ko.exists ? ko : null, don };
+  const [gs, ko, don, regs, ds] = await Promise.all([safe(`/api/public/tournaments/${tid}/groups`), safe(`/api/public/tournaments/${tid}/knockout`), safe(`/api/public/tournaments/${tid}/donations`),
+    safe(`/api/public/tournaments/${tid}/registrants`), api(`/api/admin/tournaments/${tid}/drawing`).catch(() => null)]);
+  return { t, gs: gs && gs.ready ? gs : null, ko: ko && ko.exists ? ko : null, don, regs, ds: ds && ds.pairs && ds.pairs.length ? ds : null };
 }
 
 function reminders(d) {
@@ -32,6 +33,8 @@ function reminders(d) {
 
 function available(d) {
   const k = ['info'];
+  if (d.regs && d.regs.main.length) k.push('peserta');
+  if (d.ds) k.push('drawing');
   if (d.gs) k.push('klasemen', 'jadwal');
   if (reminders(d).length) k.push('pengingat');
   if (d.ko) k.push('bagan');
@@ -131,6 +134,21 @@ function build(d, kind, opt) {
         { type: 'heading', text: `⏰ Batas waktu ${r.label}` }, { type: 'text', text: T.tgl(r.deadline), bold: true, size: 34, color: '#861b25' },
         { type: 'text', text: text.split('\n').filter((l) => l.startsWith('• ')).map((l) => l.replace(/\*/g, '')).join('\n'), size: 25 },
       ] } };
+    }
+    case 'peserta': {
+      const li = (r, pre, i) => ({ label: `${pre}${i + 1}. ${r.nickname}`, sub: [r.account_name, r.club].filter(Boolean).join(' · '), value: '' });
+      return { text: T.participantsText(t, d.regs, link), card: { title: t.name, subtitle: 'Daftar Peserta', sections: [
+        { type: 'heading', text: 'Pemain utama', right: `${d.regs.main.length}${t.reg_quota ? '/' + t.reg_quota : ''}` },
+        { type: 'list', items: d.regs.main.map((r, i) => li(r, '', i)) },
+        ...(d.regs.reserve.length ? [{ type: 'heading', text: 'Cadangan', right: String(d.regs.reserve.length) }, { type: 'list', items: d.regs.reserve.map((r, i) => ({ ...li(r, 'C', i), muted: true })) }] : []),
+      ] } };
+    }
+    case 'drawing': {
+      const ds = d.ds; const it = (p, i) => ({ label: `${i + 1}. ${p.name}`, sub: p.players.map((x) => x.account_name + (x.club ? ` (${x.club})` : '')).join(' / ') });
+      const secs = ds.groups.length
+        ? ds.groups.flatMap((g) => [{ type: 'heading', text: g.name, right: `${ds.pairs.filter((p) => p.group_id === g.id).length} pasangan` }, { type: 'list', items: ds.pairs.filter((p) => p.group_id === g.id).map(it) }])
+        : [{ type: 'heading', text: 'Daftar pasangan', right: `${ds.pairs.length}` }, { type: 'list', items: ds.pairs.map(it) }];
+      return { text: T.drawingText(t, ds), card: { title: t.name, subtitle: 'Hasil Drawing', sections: secs } };
     }
     default: throw new Error('Jenis tidak dikenal.');
   }

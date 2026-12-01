@@ -10,7 +10,7 @@ Platform turnamen domino online, dibangun ulang di atas Cloudflare.
 | File gambar | Cloudflare R2 `dominox-files` |
 
 ## Status
-- [x] Skema database (16 tabel) — `migrations/`, sudah terpasang di D1 (0001, 0002)
+- [x] Skema database (16 tabel) — `migrations/`, sudah terpasang di D1 (0001–0006)
 - [x] Bucket R2 `dominox-files` untuk gambar
 - [x] Worker: login admin, aktivasi akun, sesi aman (`src/`)
 - [x] Tampilan awal: Masuk Admin, Aktivasi Akun, beranda (`public/`), PWA
@@ -23,7 +23,11 @@ Platform turnamen domino online, dibangun ulang di atas Cloudflare.
 - [x] Skor fase grup: input cepat (1 set / 1 putaran 2 set), WO, WO ganda (manual & otomatis lewat batas waktu), batalkan hasil; klasemen 3-1-0 dengan head-to-head; lolos langsung + peringkat 3 terbaik (rata-rata poin per laga)
 - [x] Babak gugur: bagan otomatis setelah fase grup (unggulan, bye, tim satu grup tidak bertemu di babak 1), pemenang maju otomatis, perebutan Juara 3, WO/WO ganda berantai, batas waktu per babak, podium juara + hadiah; format langsung babak gugur
 - [x] Share ke WhatsApp (Kirim Teks / Kirim Gambar): info pendaftaran, klasemen, jadwal & hasil, pengingat batas waktu, bagan, juara & hadiah, rekap donasi — gambar dibuat di HP (canvas)
-- [ ] Seri & Juara Umum, flyer, piagam, laporan, kelola akun operator
+- [x] Seri & Juara Umum: poin otomatis per posisi, N hasil terbaik, minimal ikut, batas WO, dana Juara Umum + sponsor, gabung akun HGI, revisi & impor poin, pemain pengganti, klasemen publik
+- [x] Flyer otomatis (QR pendaftaran) / unggahan, logo penyelenggara, piagam juara (cetak A4/PDF & kirim WA, tanda tangan)
+- [x] Klub peserta; acak pasangan & bagi grup memisahkan klub (atau domisili); pasangan manual; share daftar peserta & hasil drawing
+- [x] Lapor hasil oleh peserta + OCR screenshot PERHITUNGAN HGI di HP (gambar sementara di R2, dihapus setelah diputuskan), persetujuan panitia / otomatis
+- [x] Laporan turnamen (cetak/PDF, CSV Excel, ringkasan WA) & kelola akun panitia (kode aktivasi, peran, nonaktif, reset)
 
 ## Uji di komputer sendiri
 ```

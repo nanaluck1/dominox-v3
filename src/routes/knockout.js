@@ -158,7 +158,7 @@ export async function clearKnockoutMatch(db, m) {
   }
   const now = nowIso();
   const stmts = [db.prepare(
-    `UPDATE matches SET status = 'ready', winner = NULL, score_a = NULL, score_b = NULL, sets_json = NULL, result_note = NULL, finished_at = NULL, updated_at = ? WHERE id = ?`
+    `UPDATE matches SET status = 'ready', winner = NULL, score_a = NULL, score_b = NULL, sets_json = NULL, result_note = NULL, finished_at = NULL, room_no = NULL, auto_ok = 0, updated_at = ? WHERE id = ?`
   ).bind(now, m.id)];
   if (m.next_match_id) stmts.push(db.prepare(`UPDATE matches SET pair_${m.next_slot === 'b' ? 'b' : 'a'} = NULL, status = 'waiting', updated_at = ? WHERE id = ?`).bind(now, m.next_match_id));
   if (m.loser_next_match_id) stmts.push(db.prepare(`UPDATE matches SET pair_${m.loser_next_slot === 'b' ? 'b' : 'a'} = NULL, status = 'waiting', updated_at = ? WHERE id = ?`).bind(now, m.loser_next_match_id));
@@ -188,7 +188,7 @@ export async function loadKnockout(db, t) {
   const view = (m) => ({
     id: m.id, stage: m.stage, round: m.round_no, no: m.match_no, status: m.status, winner: m.winner,
     a: m.pair_a ? pair[m.pair_a] : null, b: m.pair_b ? pair[m.pair_b] : null,
-    score_a: m.score_a, score_b: m.score_b, note: m.result_note, deadline: m.deadline,
+    score_a: m.score_a, score_b: m.score_b, note: m.result_note, deadline: m.deadline, room_no: m.room_no, auto_ok: !!m.auto_ok,
   });
   const rounds = [];
   for (let r = 1; r <= R; r++) {
@@ -214,7 +214,7 @@ export async function loadKnockout(db, t) {
   return { exists: true, size: rounds[0].matches.length * 2, rounds, third, complete, podium, total, done };
 }
 
-async function withPrize(db, t, ko) {
+export async function withPrize(db, t, ko) {
   if (!ko.exists) return ko;
   const r = await db.prepare("SELECT COALESCE(SUM(amount),0) AS s FROM donations WHERE tournament_id = ? AND status = 'confirmed'").bind(t.id).first();
   const prize = computePrize(r ? r.s : 0, parseJson(t.prize_json));

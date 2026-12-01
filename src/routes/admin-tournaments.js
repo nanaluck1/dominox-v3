@@ -1,4 +1,7 @@
 // /api/admin/tournaments* — kelola turnamen (admin)
+import { purgeReportPhotos } from './reports.js';
+
+export const DEFAULT_ROOM_RULES = 'Penghitung kartu: MATI\nChat: MATI';
 import { HttpError, json, readJson, str, uuid, nowIso } from '../lib/http.js';
 import { requireUser } from '../lib/auth.js';
 import { int, oneOf, bool, dateTime, url, parseJson } from '../lib/validate.js';
@@ -28,6 +31,8 @@ export function toTournament(row) {
   }
   t.archived = !!t.archived;
   t.reg_open = !!t.reg_open;
+  t.logo_url = t.organizer_logo_key ? '/files/' + t.organizer_logo_key : null;
+  t.flyer_url = t.flyer_key ? '/files/' + t.flyer_key : null;
   return t;
 }
 
@@ -54,6 +59,9 @@ function readForm(body, existing) {
     group_deadline: dateTime(body.group_deadline, { label: 'Batas waktu fase grup' }),
     auto_double_wo: bool(body.auto_double_wo),
     ko_wa_link: url(body.ko_wa_link, { label: 'Link grup WA babak gugur' }),
+    // Aturan setting kamar HGI (tampil ke peserta) & kewajiban kirim screenshot hasil
+    room_rules: body.room_rules === undefined ? (exOnline.room_rules ?? DEFAULT_ROOM_RULES) : str(body.room_rules, { max: 500, label: 'Aturan kamar', multiline: true }),
+    report_required: body.report_required === undefined ? (exOnline.report_required ?? true) : bool(body.report_required),
   };
   return {
     name,
@@ -160,6 +168,8 @@ export async function handleAdminTournaments(request, env, path) {
         .bind(to, to === 'registration' ? 1 : 0, nowIso(), id, row.status),
     ];
     let removed = 0;
+    // Turnamen selesai/batal → screenshot laporan hasil dihapus dari penyimpanan
+    if (['completed', 'cancelled'].includes(to)) await purgeReportPhotos(env, db, 'tournament_id = ?', id);
     if (to === 'cancelled') {
       // Aturan: turnamen dibatalkan → pendaftar, pasangan, grup & pertandingan ikut dihapus
       const c = await db.prepare('SELECT COUNT(*) AS n FROM registrants WHERE tournament_id = ?').bind(id).first();
@@ -198,6 +208,7 @@ export async function handleAdminTournaments(request, env, path) {
     if (!row.archived && !['draft', 'completed', 'cancelled'].includes(row.status)) {
       throw new HttpError(409, 'Turnamen yang sedang Pendaftaran/Berjalan tidak bisa dihapus. Batalkan atau selesaikan dulu.', 'bad_state');
     }
+    await purgeReportPhotos(env, db, 'tournament_id = ?', id);
     await db.prepare('DELETE FROM tournaments WHERE id = ?').bind(id).run();
     await audit(db, { user_id: user.id, tournament_id: id, action: 'tournament.delete', entity: 'tournament', entity_id: id, data: { name: row.name } });
     return json({ ok: true });

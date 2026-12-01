@@ -115,6 +115,23 @@ export async function renderSeriesStandings(app, ctx, sid) {
     <datalist id="accList">${[...new Set(sc.list.flatMap((p) => p.accounts))].map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
     <div class="msg"></div><div class="form-actions"><button class="btn" type="submit">Simpan Revisi</button></div>
   </form>
+  <section class="card">
+    <h2 class="h2">Riwayat seri di luar v3 <small class="muted">${sc.events.length}</small></h2>
+    <p class="small muted">Seri yang dimainkan di aplikasi lama. Dihitung sama seperti seri di v3: ikut seri, J1/J2/J3, N hasil terbaik, minimal ikut.</p>
+    ${sc.events.length ? `<ul class="plist">${sc.events.map((e) => `<li><span class="nm"><b>${esc(e.name)}</b><small>${e.series_no ? 'Seri #' + e.series_no + ' · ' : ''}${e.fund ? 'dana ' + esc(rupiah(e.fund)) + ' · ' : ''}${esc(e.source || '')}</small></span><button type="button" class="btn sm ghost-d" data-hdel="${e.id}">Hapus</button></li>`).join('')}</ul>` : ''}
+    <details class="fold"><summary>＋ Tambah riwayat seri manual</summary>
+      <form id="hisForm" class="form" novalidate>
+        <div class="row2">
+          <div class="field"><label for="hName">Nama seri *</label><input id="hName" name="name" maxlength="80" placeholder="Xseries #1"></div>
+          <div class="field"><label for="hNo">Seri ke-</label><input id="hNo" name="series_no" type="number" min="1" inputmode="numeric"></div>
+        </div>
+        <div class="field"><label for="hFund">Tabungan Juara Umum dari seri ini (Rp)</label><input id="hFund" name="fund" type="number" min="0" inputmode="numeric" value="0"></div>
+        <div class="field"><label for="hText">Hasil pemain</label><textarea id="hText" name="text" rows="6" placeholder="eccik88; Eccik; J1&#10;prilly88; Prilly; J1&#10;ivan88; Ivan; J2&#10;nana88; Nana; Ikut"></textarea>
+          <small class="muted">Satu baris satu pemain: <code>akun HGI; nama; posisi</code>. Posisi: J1, J2, J3, J4, 8B, 16B, Ikut.</small></div>
+        <div class="msg"></div><div class="form-actions"><button class="btn" type="submit">Simpan riwayat</button></div>
+      </form>
+    </details>
+  </section>
   <details class="card fold top"><summary>Impor poin musim lalu / aplikasi lama</summary>
     <form id="impForm" class="form" novalidate>
       <p class="small muted">Satu baris satu pemain: <code>akun HGI; poin; catatan</code>. Poin dicatat sebagai revisi dan bisa dihapus per pemain.</p>
@@ -149,6 +166,11 @@ export async function renderSeriesStandings(app, ctx, sid) {
   bindForm($('adjForm'), async (fd) => {
     await api(`/api/admin/series/${sid}/adjust`, { method: 'POST', body: Object.fromEntries(fd.entries()) });
     toast('Revisi disimpan.'); reload();
+  });
+  app.querySelectorAll('[data-hdel]').forEach((b) => { b.onclick = async () => { if (!confirm('Hapus riwayat seri ini? Poinnya ikut hilang dari klasemen.')) return; try { await api(`/api/admin/series/${sid}/history/${b.dataset.hdel}`, { method: 'DELETE' }); toast('Riwayat dihapus.'); reload(); } catch (e) { toast(e.message, 5000); } }; });
+  bindForm($('hisForm'), async (fd) => {
+    const r = await api(`/api/admin/series/${sid}/history`, { method: 'POST', body: Object.fromEntries(fd.entries()) });
+    toast(`${r.added} pemain dicatat${r.errors.length ? ` · ${r.errors.length} baris gagal: ${r.errors.slice(0, 3).join(', ')}` : ''}.`, 6000); reload();
   });
   bindForm($('impForm'), async (fd) => {
     const r = await api(`/api/admin/series/${sid}/import`, { method: 'POST', body: Object.fromEntries(fd.entries()) });

@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { $, esc, toast, fmtDate, loading, standingsTable } from '../ui.js';
 import { openShare } from '../share.js';
+import { renderReportsPanel, pickAndRead } from './reports-admin.js';
 
 const DONE = ['finished', 'walkover', 'double_wo'];
 
@@ -29,6 +30,7 @@ export async function renderScores(app, ctx, tid) {
     <div><b>${d.group_mode === 'two_sets' ? '2 set' : '1 set'}</b><span>Format grup</span></div>
   </div>
   ${t && t.status !== 'ongoing' ? '<div class="note">Turnamen tidak berstatus Berjalan — skor tidak bisa diubah.</div>' : ''}
+  <div id="repPanel"></div>
   <section class="card">
     <div class="toolbar">
       <input id="scQ" type="search" placeholder="Cari nama pasangan…" autocomplete="off">
@@ -50,6 +52,11 @@ export async function renderScores(app, ctx, tid) {
   if (d.draw_status !== 'locked' && d.draw_status !== 'ko') return;
 
   const pairName = Object.fromEntries(d.groups.flatMap((g) => g.pairs.map((p) => [p.id, p.name])));
+  const pairAcc = Object.fromEntries(d.groups.flatMap((g) => g.pairs.map((p) => [p.id, [...(p.accounts || []), ...String(p.name).split(' / ')]])));
+  if (t && t.status === 'ongoing') {
+    const reload = async () => { const y = window.scrollY; await renderScores(app, ctx, tid); window.scrollTo(0, y); };
+    renderReportsPanel($('repPanel'), tid, ctx, { onChange: reload, stages: ['group'] });
+  }
   const canEdit = t && t.status === 'ongoing';
   const draw = () => {
     const rows = d.groups.filter((g) => gsel === 'all' || g.id === gsel).flatMap((g) => g.matches.map((m) => ({ ...m, gname: g.name })))
@@ -76,13 +83,25 @@ export async function renderScores(app, ctx, tid) {
       if (d.group_mode === 'two_sets') {
         const v = [...box.querySelectorAll('input[data-s]')].map((i) => i.value);
         if (v.some((x) => x === '')) return toast('Isi skor kedua set.');
-        body = { type: 'score', sets: [[+v[0], +v[1]], [+v[2], +v[3]]] };
+        body = { type: 'score', sets: [[+v[0], +v[2]], [+v[1], +v[3]]] }; // urutan input: A set1, A set2, B set1, B set2
       } else {
         const sa = box.querySelector('[data-sa]').value; const sb = box.querySelector('[data-sb]').value;
         if (sa === '' || sb === '') return toast('Isi skor kedua pasangan.');
         body = { type: 'score', score_a: +sa, score_b: +sb };
       }
       const note = box.querySelector('[data-note]').value.trim(); if (note) body.note = note;
+      if (box.dataset.room) body.room_no = box.dataset.room;
+    } else if (a === 'ocr') {
+      try {
+        const r = await pickAndRead(pairAcc[m.pair_a] || [], pairAcc[m.pair_b] || []);
+        if (d.group_mode === 'two_sets') {
+          const ins = [...box.querySelectorAll('input[data-s]')]; const setIdx = ins[0].value === '' ? 0 : 1;
+          ins[setIdx].value = r.a; ins[setIdx + 2].value = r.b;
+        } else { box.querySelector('[data-sa]').value = r.a; box.querySelector('[data-sb]').value = r.b; }
+        if (r.room) box.dataset.room = r.room;
+        toast(`Terbaca ${A} ${r.a} – ${r.b} ${B}${r.room ? ' · kamar ' + r.room : ''}${r.nameOk ? '' : ' · ⚠ nama tidak terbaca jelas, cek posisi skor'}. Periksa lalu Simpan.`, 6000);
+      } catch (err) { toast(err.message, 5000); }
+      return;
     } else if (a === 'wo-a' || a === 'wo-b') {
       const winner = a === 'wo-a' ? A : B; const loser = a === 'wo-a' ? B : A;
       if (!confirm(`WO: ${winner} MENANG karena ${loser} tidak bermain?`)) return;
@@ -120,7 +139,7 @@ function matchRow(m, pn, mode, canEdit, ctx) {
   if (done) {
     return `<article class="mcard done" data-id="${m.id}">${head}
       <div class="mc-res"><span class="${m.winner === 'a' ? 'w' : ''}">${A}</span><b>${esc(scoreText(m))}</b><span class="${m.winner === 'b' ? 'w' : ''}">${B}</span></div>
-      ${m.result_note ? `<div class="mnote">${esc(m.result_note)}</div>` : ''}
+      ${m.result_note || m.room_no || m.auto_ok ? `<div class="mnote">${m.auto_ok ? '<span class="status st-done">otomatis</span> ' : ''}${esc(m.result_note || '')}${m.room_no && !(m.result_note || '').includes(m.room_no) ? ' · kamar ' + esc(m.room_no) : ''}</div>` : ''}
       ${canEdit && ctx.isAdmin ? '<div class="t-actions"><button type="button" class="btn sm alt" data-a="clear">Batalkan hasil</button></div>' : ''}
     </article>`;
   }
@@ -135,6 +154,7 @@ function matchRow(m, pn, mode, canEdit, ctx) {
     <input data-note class="note-in" maxlength="200" placeholder="Catatan (opsional, tampil di publik)">
     <div class="t-actions">
       <button type="button" class="btn sm" data-a="save">Simpan skor</button>
+      <button type="button" class="btn sm alt" data-a="ocr">📷 Baca dari screenshot</button>
       <button type="button" class="btn sm alt" data-a="wo-a">WO: ${A} menang</button>
       <button type="button" class="btn sm alt" data-a="wo-b">WO: ${B} menang</button>
       <button type="button" class="btn sm ghost-d" data-a="dwo">WO ganda</button>

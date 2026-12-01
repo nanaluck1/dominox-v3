@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { $, esc, toast, fmtDate, loading, toLocalInput, bracketHtml, podiumHtml } from '../ui.js';
 import { openShare } from '../share.js';
+import { renderReportsPanel, pickAndRead } from './reports-admin.js';
 
 const DONE = ['finished', 'walkover', 'double_wo'];
 
@@ -39,6 +40,7 @@ export async function renderKnockout(app, ctx, tid) {
     <div><b>${ko.complete ? 'Selesai' : 'Berjalan'}</b><span>Babak gugur</span></div>
   </div>
   ${ko.complete ? `<section class="card"><h2 class="h2">🏆 Juara</h2>${podiumHtml(ko)}${t && t.status === 'ongoing' && A ? '<p class="small muted">Semua laga selesai. Ubah status turnamen menjadi <b>Selesai</b> di menu Turnamen.</p>' : ''}</section>` : ''}
+  ${canEdit ? '<div id="repPanel"></div>' : ''}
   ${canEdit ? `<section class="card"><h2 class="h2">Input hasil <small class="muted">${todo.length} laga siap main</small></h2>
     ${todo.length ? todo.map((m) => inputCard(m)).join('') : '<p class="muted">Tidak ada laga yang siap dimainkan saat ini.</p>'}</section>` : ''}
   <section class="card"><h2 class="h2">Bagan</h2>${bracketHtml(ko)}</section>
@@ -66,6 +68,7 @@ export async function renderKnockout(app, ctx, tid) {
     const deadlines = {}; new FormData($('dlForm')).forEach((v, k) => { if (v) deadlines[k] = v; });
     try { await api(`/api/admin/tournaments/${tid}/ko-deadlines`, { method: 'PUT', body: { deadlines } }); toast('Batas waktu disimpan.'); reload(); } catch (err) { toast(err.message, 5000); }
   };
+  if ($('repPanel')) renderReportsPanel($('repPanel'), tid, ctx, { onChange: reload, stages: ['ko', 'third'] });
   app.onclick = async (e) => {
     const b = e.target.closest('button[data-a]'); if (!b) return;
     const card = b.closest('[data-id]'); const id = card.dataset.id;
@@ -76,6 +79,15 @@ export async function renderKnockout(app, ctx, tid) {
       const sa = card.querySelector('[data-sa]').value; const sb = card.querySelector('[data-sb]').value;
       if (sa === '' || sb === '') return toast('Isi skor kedua pasangan.');
       body = { type: 'score', score_a: +sa, score_b: +sb };
+      if (card.dataset.room) body.room_no = card.dataset.room;
+    } else if (a === 'ocr') {
+      try {
+        const r = await pickAndRead([...((m.a && m.a.accounts) || []), ...NA.split(' / ')], [...((m.b && m.b.accounts) || []), ...NB.split(' / ')]);
+        card.querySelector('[data-sa]').value = r.a; card.querySelector('[data-sb]').value = r.b;
+        if (r.room) card.dataset.room = r.room;
+        toast(`Terbaca ${NA} ${r.a} – ${r.b} ${NB}${r.room ? ' · kamar ' + r.room : ''}${r.nameOk ? '' : ' · ⚠ nama tidak terbaca jelas'}. Periksa lalu Simpan.`, 6000);
+      } catch (err) { toast(err.message, 5000); }
+      return;
     } else if (a === 'wo-a' || a === 'wo-b') {
       if (!confirm(`WO: ${a === 'wo-a' ? NA : NB} MENANG?`)) return;
       body = { type: 'wo', winner: a === 'wo-a' ? 'a' : 'b' };
@@ -99,7 +111,7 @@ function inputCard(m) {
     <div class="mc-head"><span>${esc(m.rname)}${m.stage === 'ko' ? ` · Laga ${m.no}` : ''}</span>${m.deadline ? `<span>batas ${esc(fmtDate(m.deadline, false))}</span>` : ''}</div>
     <div class="single"><span class="pn">${NA}</span><input data-sa type="number" min="0" max="99" inputmode="numeric" aria-label="Skor ${NA}"><span class="dash">–</span><input data-sb type="number" min="0" max="99" inputmode="numeric" aria-label="Skor ${NB}"><span class="pn r">${NB}</span></div>
     <input data-note class="note-in" maxlength="200" placeholder="Catatan (opsional, tampil di publik)">
-    <div class="t-actions"><button type="button" class="btn sm" data-a="save">Simpan skor</button><button type="button" class="btn sm alt" data-a="wo-a">WO: ${NA} menang</button><button type="button" class="btn sm alt" data-a="wo-b">WO: ${NB} menang</button><button type="button" class="btn sm ghost-d" data-a="dwo">WO ganda</button></div>
+    <div class="t-actions"><button type="button" class="btn sm" data-a="save">Simpan skor</button><button type="button" class="btn sm alt" data-a="ocr">📷 Baca dari screenshot</button><button type="button" class="btn sm alt" data-a="wo-a">WO: ${NA} menang</button><button type="button" class="btn sm alt" data-a="wo-b">WO: ${NB} menang</button><button type="button" class="btn sm ghost-d" data-a="dwo">WO ganda</button></div>
   </article>`;
 }
 

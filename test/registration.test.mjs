@@ -32,7 +32,7 @@ test('pendaftaran: kuota, cadangan, biaya, bukti, verifikasi, kedaluwarsa', asyn
     assert.equal(r.status, 201); regs.push(r.data.registrant);
     await new Promise((ok) => setTimeout(ok, 3));
   }
-  assert.equal(regs[0].is_reserve, false); assert.equal(regs[0].position, 1); assert.equal(regs[0].fee_status, 'unpaid');
+  assert.equal(regs[0].is_reserve, false); assert.equal(regs[0].position, 1); assert.equal(regs[0].fee_status, 'claimed', 'bukti dilampirkan saat daftar');
   assert.equal(regs[0].gardu.id, '10000235', 'peserta terdaftar melihat info gardu');
   assert.equal(regs[3].is_reserve, true); assert.equal(regs[3].position, 1); assert.equal(regs[3].fee_status, 'none', 'cadangan belum bayar');
   assert.equal(regs[4].position, 2);
@@ -52,7 +52,7 @@ test('pendaftaran: kuota, cadangan, biaya, bukti, verifikasi, kedaluwarsa', asyn
   assert.equal(r.status, 409, 'cadangan tidak perlu bayar');
   r = await pub(`/api/public/registrants/${regs[0].id}/proof`, { method: 'POST', form: proofForm('AndiHGI') });
   assert.equal(r.status, 200); assert.equal(r.data.registrant.fee_status, 'claimed');
-  assert.equal(env.FILES._map.size, 1);
+  assert.equal(env.FILES._map.size, 4, '3 bukti saat daftar + 1 kirim ulang');
 
   // Admin lihat & verifikasi
   r = await pub(`/api/admin/registrants/${regs[0].id}/proof`); assert.equal(r.status, 401, 'bukti tidak bisa dibuka publik');
@@ -66,7 +66,8 @@ test('pendaftaran: kuota, cadangan, biaya, bukti, verifikasi, kedaluwarsa', asyn
   r = await admin(`/api/admin/registrants/${regs[3].id}`, { method: 'POST', body: { action: 'paid' } });
   assert.equal(r.status, 409, 'cadangan tidak bisa ditandai lunas');
 
-  // Cici tidak bayar sampai lewat batas → gugur, Dodi (cadangan 1) naik
+  // Cici: bukti ditolak, lalu tidak bayar sampai lewat batas → gugur, Dodi (cadangan 1) naik
+  await admin(`/api/admin/registrants/${regs[2].id}`, { method: 'POST', body: { action: 'reject', note: 'buram' } });
   await env.DB.prepare("UPDATE registrants SET fee_due = '2020-01-01T00:00:00.000Z' WHERE id = ?").bind(regs[2].id).run();
   r = await pub(`/api/public/tournaments/${tid}/registrants`);
   assert.deepEqual(r.data.main.map((x) => x.nickname), ['Andi', 'Budi', 'Dodi']);

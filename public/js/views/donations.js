@@ -77,8 +77,8 @@ export async function renderDonations(app, ctx, tid) {
         <div class="rg-main">
           <div class="rg-name"><b>${esc(x.donor_name)}</b>${x.is_anonymous ? ' <span class="muted small">(anonim → Hamba Allah)</span>' : ''} · <b>${esc(rupiah(x.amount))}</b></div>
           <div class="small muted">${esc(x.method || '-')} · ${esc(fmtDate(x.created_at))}${x.created_by ? ' · dicatat admin' : ''}</div>
-          <div class="rg-tags"><span class="status ${ST[x.status][1]}">${ST[x.status][0]}</span>${x.maybe_duplicate ? '<span class="status st-cancel">Nama tercatat &gt;1× — cek dobel</span>' : ''}</div>
-          ${A ? `<div class="t-actions">
+          <div class="rg-tags"><span class="status ${ST[x.status][1]}">${ST[x.status][0]}</span>${x.maybe_duplicate ? '<span class="status st-cancel">Nama tercatat &gt;1× — cek dobel</span>' : ''}${x.source === 'fee_extra' ? '<span class="status st-done">dari biaya daftar</span>' : ''}</div>
+          ${x.source === 'fee_extra' ? `<p class="small muted">Kelebihan bayar biaya daftar — diterima / ditolak / dikoreksi lewat menu <a href="#/pendaftar/${tid}">Pendaftar</a>.</p>` : A ? `<div class="t-actions">
             ${x.has_proof ? `<button type="button" class="btn sm alt" data-a="proof" data-id="${x.id}">🧾 Bukti</button>` : ''}
             ${x.status !== 'confirmed' ? `<button type="button" class="btn sm" data-a="confirm" data-id="${x.id}">✓ Konfirmasi</button>` : ''}
             ${x.status === 'pending' ? `<button type="button" class="btn sm ghost-d" data-a="reject" data-id="${x.id}">Tolak</button>` : ''}

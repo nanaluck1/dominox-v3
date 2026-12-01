@@ -29,7 +29,7 @@ export async function loadGroupStage(db, t) {
       WHERE p.tournament_id = ? ORDER BY p.draw_pos, p.created_at`
   ).bind(t.id).all()).results.map((p) => ({ id: p.id, group_id: p.group_id, name: p.name, accounts: [p.a1, p.a2].filter(Boolean) }));
   const matches = (await db.prepare(
-    `SELECT id, group_id, round_no, match_no, pair_a, pair_b, score_a, score_b, sets_json, winner, status, result_note, deadline, finished_at
+    `SELECT id, group_id, round_no, match_no, pair_a, pair_b, score_a, score_b, sets_json, winner, status, result_note, deadline, finished_at, room_no, auto_ok
        FROM matches WHERE tournament_id = ? AND stage = 'group' ORDER BY round_no, match_no`
   ).bind(t.id).all()).results.map((m) => ({ ...m, sets: parseJson(m.sets_json, null) }));
   const out = groups.map((g) => {
@@ -47,7 +47,7 @@ export async function loadGroupStage(db, t) {
   };
 }
 
-function readScores(body, mode) {
+export function readScores(body, mode) {
   const n = (v, label) => {
     const x = Number(v);
     if (!Number.isInteger(x) || x < 0 || x > 99) throw new HttpError(400, `${label} harus angka 0–99.`, 'invalid');
@@ -106,7 +106,7 @@ export async function handleMatches(request, env, path) {
     if (ko && ko.n) throw new HttpError(409, 'Babak gugur sudah dibuat. Hasil fase grup tidak bisa dibatalkan.', 'locked');
     await db.prepare(
       `UPDATE matches SET status = 'ready', winner = NULL, score_a = NULL, score_b = NULL, sets_json = NULL, result_note = NULL,
-              finished_at = NULL, updated_by = ?, updated_at = ? WHERE id = ?`
+              finished_at = NULL, room_no = NULL, auto_ok = 0, updated_by = ?, updated_at = ? WHERE id = ?`
     ).bind(user.id, nowIso(), mid).run();
     await audit(db, { user_id: user.id, tournament_id: t.id, action: 'match.clear', entity: 'match', entity_id: mid,
       data: { old: { status: match.status, a: match.score_a, b: match.score_b, winner: match.winner } } });
@@ -141,14 +141,23 @@ export async function handleMatches(request, env, path) {
     status = 'double_wo';
     note = note || 'WO ganda — kedua pasangan tidak bermain';
   }
-  const res = await db.prepare(
-    `UPDATE matches SET score_a = ?, score_b = ?, sets_json = ?, winner = ?, status = ?, result_note = ?, finished_at = ?, updated_by = ?, updated_at = ?
-      WHERE id = ? AND status = 'ready'`
-  ).bind(r.score_a, r.score_b, r.sets ? JSON.stringify(r.sets) : null, r.winner, status, note, nowIso(), user.id, nowIso(), mid).run();
-  if (!res.meta || res.meta.changes !== 1) throw new HttpError(409, 'Hasil sudah diinput di perangkat lain. Muat ulang.', 'conflict');
-  await audit(db, { user_id: user.id, tournament_id: t.id, action: 'match.' + type, entity: 'match', entity_id: mid,
-    data: { a: names[match.pair_a], b: names[match.pair_b], score_a: r.score_a, score_b: r.score_b, sets: r.sets, winner: r.winner } });
-  if (isKo) await advance(db, mid);
-  else await maybeAutoKnockout(db, t.id); // laga grup terakhir selesai → bagan babak gugur otomatis
+  const roomNo = (String(body.room_no || '').match(/^\d{3,10}$/) || [null])[0];
+  await applyResult(db, t, match, r, { status, note, userId: user.id, type, names, roomNo });
   return json({ ok: true });
+}
+
+// Simpan hasil + maju babak gugur / bagan otomatis. Dipakai input admin & laporan peserta yang disetujui.
+export async function applyResult(db, t, match, r, { status = 'finished', note = null, userId = null, type = 'score', names = null, roomNo = null, auto = false } = {}) {
+  const isKo = match.stage !== 'group';
+  const res = await db.prepare(
+    `UPDATE matches SET score_a = ?, score_b = ?, sets_json = ?, winner = ?, status = ?, result_note = ?, finished_at = ?, updated_by = ?, updated_at = ?,
+            room_no = COALESCE(?, room_no), auto_ok = ?
+      WHERE id = ? AND status = 'ready'`
+  ).bind(r.score_a, r.score_b, r.sets ? JSON.stringify(r.sets) : null, r.winner, status, note, nowIso(), userId, nowIso(), roomNo, auto ? 1 : 0, match.id).run();
+  if (!res.meta || res.meta.changes !== 1) throw new HttpError(409, 'Hasil sudah diinput di perangkat lain. Muat ulang.', 'conflict');
+  if (!names) names = Object.fromEntries((await db.prepare('SELECT id, name FROM pairs WHERE id IN (?, ?)').bind(match.pair_a, match.pair_b).all()).results.map((p) => [p.id, p.name]));
+  await audit(db, { user_id: userId, tournament_id: t.id, action: 'match.' + type, entity: 'match', entity_id: match.id,
+    data: { a: names[match.pair_a], b: names[match.pair_b], score_a: r.score_a, score_b: r.score_b, sets: r.sets, winner: r.winner, room: roomNo, auto } });
+  if (isKo) await advance(db, match.id);
+  else await maybeAutoKnockout(db, t.id); // laga grup terakhir selesai → bagan babak gugur otomatis
 }

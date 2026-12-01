@@ -24,6 +24,9 @@ export function infoText(t, link) {
   if (t.reg_quota) L.push(`👥 Kuota: *${t.reg_quota} pemain* (siapa cepat dia dapat, sisanya cadangan)`);
   L.push(`💳 Biaya daftar: *${t.fee && t.fee.on ? rp(t.fee.amount) : 'Gratis'}*`);
   L.push('🎲 Daftar perorangan, pasangan diacak panitia.');
+  const rules = String((t.online || {}).room_rules ?? 'Penghitung kartu: MATI\nChat: MATI').split('\n').map((x) => x.trim()).filter(Boolean);
+  if (rules.length) L.push(`⚙️ Setting kamar: ${rules.join(' · ')}`);
+  if ((t.online || {}).report_required ?? true) L.push('📷 Wajib kirim screenshot hasil tanding.');
   if (t.description) L.push('', t.description);
   L.push('', '📝 *Daftar di sini:*', link, '', FOOT);
   return L.join('\n');
@@ -126,7 +129,8 @@ export function reminderText(t, { stage, roundName = null, deadline }) {
   const L = [`⏰ *PENGINGAT ${what}*`, `*${t.name}*`, ''];
   L.push(`Batas waktu: *${tgl(deadline)}*`, '');
   L.push('Mohon segera selesaikan pertandingan sebelum batas waktu. Ketentuan:');
-  if (on.gardu_on) L.push(`• Wajib main lewat *Gardu PORDI Depok* di HGI${on.gardu_id ? ` (ID Gardu ${on.gardu_id})` : ''}. Hasil lewat link biasa tidak sah.`);
+  String(on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI').split('\n').map((x) => x.trim()).filter(Boolean).forEach((x) => L.push(`• Setting kamar — ${x}`));
+  if (on.report_required ?? true) L.push('• *Wajib kirim screenshot hasil* (layar PERHITUNGAN) lewat halaman turnamen → "Pendaftaran saya" → Lapor hasil.');
   L.push(`• Patokan main ${on.play_time || '20.00 WIB'} atau sesuai kesepakatan peserta.`);
   L.push('• Batas waktu tidak bisa diganggu gugat. Tim yang sulit bermain di-WO; bila kedua tim sama-sama sulit main jadi *WO ganda* (sama-sama tidak dapat poin).');
   if (on.auto_double_wo) L.push('• Pertandingan yang belum ada hasil saat batas waktu otomatis *WO ganda*.');
@@ -152,5 +156,30 @@ export function seriesText(sc, { top = 20, explain = true } = {}) {
   }
   if (explain && sc.explain && sc.explain.length) { L.push('', '📌 *Sistem poin*'); sc.explain.forEach((x) => L.push('• ' + x)); }
   L.push('', FOOT);
+  return L.join('\n');
+}
+
+// 9. Daftar peserta (tanpa status bayar)
+export function participantsText(t, list, link) {
+  const L = [head(t, seriesLine(t)), '', `👥 *DAFTAR PESERTA* — ${list.main.length}${t.reg_quota ? '/' + t.reg_quota : ''} pemain utama`];
+  list.main.forEach((r, i) => L.push(`${i + 1}. ${r.nickname} — _${r.account_name}_${r.club ? ' · ' + r.club : ''}`));
+  if (list.reserve.length) { L.push('', `🔁 *CADANGAN* (${list.reserve.length})`); list.reserve.forEach((r, i) => L.push(`C${i + 1}. ${r.nickname} — _${r.account_name}_${r.club ? ' · ' + r.club : ''}`)); }
+  L.push('', 'Mohon cek nama & akun HGI. Bila ada yang salah, hubungi panitia.');
+  if (link && t.status === 'registration') L.push('', '📝 Daftar / cek status:', link);
+  L.push('', FOOT);
+  return L.join('\n');
+}
+
+// 10. Hasil drawing: pasangan per grup
+export function drawingText(t, ds) {
+  const L = [head(t, seriesLine(t)), '', '🎲 *HASIL DRAWING*'];
+  const line = (p, i) => `${i + 1}. *${p.name}* — _${p.players.map((x) => x.account_name).join(' / ')}_`;
+  if (ds.groups.length) {
+    ds.groups.forEach((g) => { L.push('', `📌 *${g.name.toUpperCase()}*`); ds.pairs.filter((p) => p.group_id === g.id).forEach((p, i) => L.push(line(p, i))); });
+  } else {
+    L.push('', '*Daftar pasangan:*'); ds.pairs.forEach((p, i) => L.push(line(p, i)));
+  }
+  if (ds.group_deadline) L.push('', `⏳ Batas fase grup: *${tgl(ds.group_deadline)}*`);
+  L.push('', 'Link grup WA dikirim ke masing-masing peserta lewat halaman "Pendaftaran saya".', '', FOOT);
   return L.join('\n');
 }

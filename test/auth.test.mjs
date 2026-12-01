@@ -24,7 +24,7 @@ test('setup → login → me → logout', async () => {
     .bind('SETUP:' + (await sha256(code))).run();
 
   let r = await call('/api/health');
-  assert.equal(r.status, 200); assert.equal(r.data.tables, 16);
+  assert.equal(r.status, 200); assert.equal(r.data.tables, 18);
 
   r = await call('/api/auth/login', { method: 'POST', body: { email: 'ghambank@gmail.com', password: 'apa saja1' } });
   assert.equal(r.status, 401); assert.equal(r.data.code, 'needs_setup');

@@ -1,6 +1,7 @@
 // Pemanggil API DominoX v3
-export async function api(path, { method = 'GET', body } = {}) {
+export async function api(path, { method = 'GET', body, form } = {}) {
   const opt = { method, headers: {}, credentials: 'same-origin' };
+  if (form) opt.body = form;
   if (body !== undefined) {
     opt.headers['Content-Type'] = 'application/json';
     opt.body = JSON.stringify(body);

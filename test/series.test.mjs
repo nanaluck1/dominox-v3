@@ -94,3 +94,25 @@ test('Juara Umum: poin otomatis, pengganti, gabung akun, revisi, dana', async ()
   await admin(`/api/admin/series/${sid}`, { method: 'PUT', body: { name: 'X-Series', is_public: false, cfg: { wo_limit: 1 } } });
   assert.equal((await pub(`/api/public/series/${sid}`)).status, 404, 'seri tidak publik');
 });
+
+test('riwayat seri dari aplikasi lama dihitung seperti seri biasa', async () => {
+  const env = await makeEnv();
+  const admin = client(env); await admin.login('admin@x.com');
+  const sid = (await admin('/api/admin/series', { method: 'POST', body: { name: 'X', is_public: true, cfg: { min: 2, best: 8 } } })).data.series.id;
+  let r = await admin(`/api/admin/series/${sid}/history`, { method: 'POST', body: { name: 'Xseries #1', series_no: 1, fund: 46500, source: 'aplikasi lama',
+    text: 'eccik88; Eccik; J1\nprilly88; Prilly; Juara 1\nivan88; Ivan; 8 besar\nrusak\nnana88; Nana; ikut\neccik88; X; J2' } });
+  assert.equal(r.status, 201); assert.equal(r.data.added, 4); assert.equal(r.data.errors.length, 2);
+  let s = (await admin(`/api/admin/series/${sid}/standings`)).data;
+  assert.equal(s.done, 1); assert.equal(s.fund, 46500);
+  const e = s.list.find((p) => p.accounts.includes('eccik88'));
+  assert.equal(e.pts, 10); assert.equal(e.events, 1); assert.equal(e.counts.j1, 1); assert.equal(e.eligible, false, 'baru 1 seri (min 2)');
+  assert.equal(s.list[0].pts, 10); assert.equal(s.list.find((p) => p.name === 'Ivan').pts, 3);
+  // seri kedua (main di v3 atau impor lagi) → poin menyambung & syarat minimal terpenuhi
+  await admin(`/api/admin/series/${sid}/history`, { method: 'POST', body: { name: 'Xseries #2', series_no: 2, rows: [{ account_name: 'ECCIK88', nickname: 'Eccik', place: 'j3' }] } });
+  s = (await admin(`/api/admin/series/${sid}/standings`)).data;
+  const e2 = s.list.find((p) => p.accounts.some((a) => a.toLowerCase() === 'eccik88'));
+  assert.equal(e2.pts, 15); assert.equal(e2.events, 2); assert.equal(e2.eligible, true);
+  r = await admin(`/api/admin/series/${sid}/history/${s.events[1].id}`, { method: 'DELETE' });
+  assert.equal(r.status, 200);
+  s = (await admin(`/api/admin/series/${sid}/standings`)).data; assert.equal(s.done, 1);
+});

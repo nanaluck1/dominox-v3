@@ -3,7 +3,7 @@ import { HttpError, json, readJson, str, uuid } from '../lib/http.js';
 import { requireUser } from '../lib/auth.js';
 import { int, bool, parseJson } from '../lib/validate.js';
 import { audit } from '../lib/audit.js';
-import { DEFAULT_POINTS, DEFAULT_CFG, computeSeries, explainLines, accountKey, seriesConfig } from '../lib/series.js';
+import { DEFAULT_POINTS, DEFAULT_CFG, computeSeries, explainLines, accountKey, seriesConfig, parsePlace } from '../lib/series.js';
 
 export { DEFAULT_POINTS };
 const POINT_KEYS = Object.keys(DEFAULT_POINTS);
@@ -136,6 +136,39 @@ async function seriesExtra(request, db, id, sub, rest) {
     return json({ ok: true });
   }
 
+  // Riwayat seri dari luar v3: baris "akun HGI ; nama ; posisi" (posisi: J1 J2 J3 J4 8B 16B Ikut)
+  if (sub === 'history' && method === 'POST') {
+    const name = str(body.name, { max: 80, required: true, label: 'Nama seri' });
+    const no = int(body.series_no, { min: 1, max: 999, label: 'Seri ke-' });
+    const fund = int(body.fund, { min: 0, max: 1e9, label: 'Dana Juara Umum' }) || 0;
+    const rows = Array.isArray(body.rows) ? body.rows : String(body.text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+      const [account_name, nickname, place, wo] = l.split(/[;\t|]/).map((x) => (x || '').trim()); return { account_name, nickname, place, wo };
+    });
+    const errors = []; const seen = new Set(); const ok = [];
+    rows.slice(0, 300).forEach((r, i) => {
+      const place = parsePlace(r.place); const acc = String(r.account_name || '').trim().slice(0, 60);
+      if (!acc || !place) { errors.push(`Baris ${i + 1}: format salah`); return; }
+      if (seen.has(accountKey(acc))) { errors.push(`Baris ${i + 1}: akun ${acc} dobel`); return; }
+      seen.add(accountKey(acc));
+      ok.push({ acc, nick: String(r.nickname || acc).trim().slice(0, 40), place, wo: Math.max(0, Number(r.wo) || 0) });
+    });
+    if (!ok.length) throw new HttpError(400, 'Tidak ada baris yang valid. ' + errors.slice(0, 3).join(', '), 'invalid');
+    const eid = uuid();
+    await db.batch([
+      db.prepare('INSERT INTO series_events (id, series_id, name, series_no, fund, source, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(eid, id, name, no, fund, str(body.source, { max: 80 }) || 'impor manual', user.id),
+      ...ok.map((r) => db.prepare('INSERT INTO series_event_results (id, event_id, account_name, nickname, place, wo) VALUES (?, ?, ?, ?, ?, ?)').bind(uuid(), eid, r.acc, r.nick, r.place, r.wo)),
+    ]);
+    await audit(db, { user_id: user.id, action: 'series.history_add', entity: 'series', entity_id: id, data: { name, players: ok.length, fund } });
+    return json({ ok: true, id: eid, added: ok.length, errors }, 201);
+  }
+  if (sub === 'history' && method === 'DELETE' && rest) {
+    const r = await db.prepare('DELETE FROM series_events WHERE id = ? AND series_id = ?').bind(rest, id).run();
+    if (!r.meta || r.meta.changes !== 1) throw new HttpError(404, 'Riwayat tidak ditemukan.', 'not_found');
+    await db.prepare('DELETE FROM series_event_results WHERE event_id = ?').bind(rest).run();
+    await audit(db, { user_id: user.id, action: 'series.history_delete', entity: 'series', entity_id: id, data: { event: rest } });
+    return json({ ok: true });
+  }
+
   // Impor poin musim sebelumnya / aplikasi lama: baris "akun ; poin ; catatan"
   if (sub === 'import' && method === 'POST') {
     const lines = String(body.text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 500);
@@ -158,7 +191,7 @@ async function seriesExtra(request, db, id, sub, rest) {
 export async function handleAdminSeries(request, env, path) {
   const db = env.DB;
   const method = request.method;
-  const x = path.match(/^\/api\/admin\/series\/([0-9a-f-]{36})\/(standings|merge|unlink|adjust|import)(?:\/([0-9a-f-]{36}))?$/);
+  const x = path.match(/^\/api\/admin\/series\/([0-9a-f-]{36})\/(standings|merge|unlink|adjust|import|history)(?:\/([0-9a-f-]{36}))?$/);
   if (x) return seriesExtra(request, db, x[1], x[2], x[3]);
   const m = path.match(/^\/api\/admin\/series(?:\/([0-9a-f-]{36}))?$/);
   if (!m) throw new HttpError(404, 'Alamat API tidak ditemukan.', 'not_found');

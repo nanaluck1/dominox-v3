@@ -12,6 +12,10 @@ import { handlePublicDonations, handleAdminDonations, handlePublicFile } from '.
 import { handleDrawing } from './routes/drawing.js';
 import { handleMatches } from './routes/matches.js';
 import { handleKnockout } from './routes/knockout.js';
+import { handleMedia } from './routes/media.js';
+import { handleReport } from './routes/report.js';
+import { handleAdminUsers } from './routes/admin-users.js';
+import { handleReports } from './routes/reports.js';
 
 const VERSION = '3.0.0-dev';
 
@@ -31,11 +35,16 @@ async function handleApi(request, env, url) {
   if (path.startsWith('/api/auth/')) return handleAuth(request, env, path);
   if (/^\/api\/public\/tournaments\/[0-9a-f-]{36}\/(donations|donate)$/.test(path)) return handlePublicDonations(request, env, path);
   if (/^\/api\/(public|admin)\/tournaments\/[0-9a-f-]{36}\/(knockout|ko-deadlines)$/.test(path)) return handleKnockout(request, env, path);
+  if (/^\/api\/public\/registrants\/[0-9a-f-]{36}\/(matches|report)$/.test(path)) return handleReports(request, env, path);
+  if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/(reports|report-settings)$|reports\/)/.test(path)) return handleReports(request, env, path);
   if (path.startsWith('/api/public/')) return handlePublic(request, env, path);
   if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/(donations|donation-settings|qris|prize)|donations\/)/.test(path)) return handleAdminDonations(request, env, path);
-  if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/registrants|registrants\/)/.test(path)) return handleAdminRegistrants(request, env, path);
+  if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/(registrants|clubs)$|registrants\/)/.test(path)) return handleAdminRegistrants(request, env, path);
   if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/drawing|groups\/)/.test(path)) return handleDrawing(request, env, path);
   if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/matches|matches\/)/.test(path)) return handleMatches(request, env, path);
+  if (/^\/api\/admin\/tournaments\/[0-9a-f-]{36}\/(logo|flyer|cert)(\/|$)/.test(path)) return handleMedia(request, env, path);
+  if (/^\/api\/admin\/tournaments\/[0-9a-f-]{36}\/report$/.test(path)) return handleReport(request, env, path);
+  if (path.startsWith('/api/admin/users')) return handleAdminUsers(request, env, path);
   if (path.startsWith('/api/admin/tournaments')) return handleAdminTournaments(request, env, path);
   if (path.startsWith('/api/admin/series')) return handleAdminSeries(request, env, path);
 

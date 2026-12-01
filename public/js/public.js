@@ -40,7 +40,7 @@ async function renderHome() {
       <dl class="t-meta">
         <div><dt>Mulai</dt><dd>${esc(fmtDate(t.starts_at))}</dd></div>
         <div><dt>Peserta</dt><dd>${t.main_count}${t.reg_quota ? '/' + t.reg_quota + ' pemain' : ' pemain'}${t.reserve_count ? ` <small class="muted">+${t.reserve_count} cadangan</small>` : ''}</dd></div>
-        <div><dt>Biaya daftar</dt><dd>${t.fee.on ? esc(rupiah(t.fee.amount)) : 'Gratis'}</dd></div>
+        <div><dt>Biaya daftar</dt><dd>${t.fee.on ? 'Minimal ' + esc(rupiah(t.fee.amount)) : 'Gratis'}</dd></div>
       </dl>
       ${t.reg_open && slots !== null ? `<p class="small muted" style="margin:10px 0 0">${slots ? `Sisa <b>${slots}</b> slot pemain utama. Siapa cepat dia dapat.` : 'Kuota pemain utama penuh. Pendaftar baru masuk daftar cadangan.'}</p>` : ''}
       <div class="t-actions">
@@ -60,15 +60,17 @@ async function renderTournament(tid) {
   const mine = myRegs()[tid];
   app.innerHTML = `
   <a class="back" href="#/">← Semua turnamen</a>
+  ${t.status === 'registration' ? '<div class="flyer-pub" id="flyer"></div>' : ''}
   <section class="card">
     <div class="t-top"><div><div class="muted small">${seriesLine(t)}</div><h1 class="t-title">${esc(t.name)}</h1></div>${badge(t)}</div>
     <dl class="t-meta">
       <div><dt>Mulai</dt><dd>${esc(fmtDate(t.starts_at))}</dd></div>
       ${t.play_time ? `<div><dt>Jam main</dt><dd>${esc(t.play_time)}</dd></div>` : ''}
       ${t.group_deadline ? `<div><dt>Batas fase grup</dt><dd>${esc(fmtDate(t.group_deadline))}</dd></div>` : ''}
-      <div><dt>Biaya daftar</dt><dd>${t.fee.on ? esc(rupiah(t.fee.amount)) : 'Gratis'}</dd></div>
+      <div><dt>Biaya daftar</dt><dd>${t.fee.on ? 'Minimal ' + esc(rupiah(t.fee.amount)) : 'Gratis'}</dd></div>
     </dl>
     ${t.description ? `<p class="pre">${esc(t.description)}</p>` : ''}
+    ${rulesList(t).length ? `<details class="fold"><summary>📋 Aturan main</summary><ul class="rules">${rulesList(t).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     ${t.reg_open && !mine ? `<div class="t-actions"><a class="btn block" href="#/t/${tid}/daftar">${t.reg_quota && t.main_count >= t.reg_quota ? 'Daftar Cadangan' : 'Daftar Sekarang'}</a></div>` : ''}
   </section>
   <div id="mine"></div>
@@ -84,8 +86,8 @@ async function renderTournament(tid) {
   if (t.series_id) $('ju').addEventListener('toggle', () => { if ($('ju').open && !$('ju').dataset.done) { $('ju').dataset.done = 1; renderSeriesBody(t.series_id, $('juBody')); } });
   const drawList = () => {
     const q = $('pq').value.trim().toLowerCase();
-    const f = (r) => !q || [r.nickname, r.account_name, r.domicile].some((v) => String(v || '').toLowerCase().includes(q));
-    const li = (r, i, pre) => `<li><span class="no">${pre}${i + 1}</span><span class="nm"><b>${esc(r.nickname)}</b><small>${esc(r.account_name)}${r.domicile ? ' · ' + esc(r.domicile) : ''}</small></span>${t.fee.on && !pre && r.fee_status !== 'none' ? `<span class="fee ${r.fee_status}">${esc(FEE_PUB[r.fee_status] || '')}</span>` : ''}</li>`;
+    const f = (r) => !q || [r.nickname, r.account_name, r.domicile, r.club].some((v) => String(v || '').toLowerCase().includes(q));
+    const li = (r, i, pre) => `<li><span class="no">${pre}${i + 1}</span><span class="nm"><b>${esc(r.nickname)}</b><small>${esc(r.account_name)}${r.club ? ' · ' + esc(r.club) : ''}${r.domicile ? ' · ' + esc(r.domicile) : ''}</small></span>${t.fee.on && !pre && r.fee_status !== 'none' ? `<span class="fee ${r.fee_status}">${esc(FEE_PUB[r.fee_status] || '')}</span>` : ''}</li>`;
     const mains = data.main.map((r, i) => (f(r) ? li(r, i, '') : '')).join('');
     const res = data.reserve.map((r, i) => (f(r) ? li(r, i, 'C') : '')).join('');
     $('plist').innerHTML = (mains ? `<ol class="plist">${mains}</ol>` : `<p class="muted">${q ? 'Tidak ditemukan.' : 'Belum ada pendaftar.'}</p>`)
@@ -94,9 +96,24 @@ async function renderTournament(tid) {
   $('pq').oninput = drawList;
   drawList();
   if (mine) renderMine(tid, mine);
+  if ($('flyer')) renderFlyer(t);
   renderDonationSection(tid);
   renderGroups(tid);
   renderKnockoutPublic(tid);
+}
+
+// Flyer: unggahan panitia, atau flyer otomatis digambar di HP (tidak memakai server)
+async function renderFlyer(t) {
+  const box = $('flyer');
+  try {
+    let src = t.flyer_url;
+    if (!src) {
+      const { makeFlyer } = await import('./flyer.js');
+      src = (await makeFlyer(t, `${location.origin}/#/t/${t.id}/daftar`)).toDataURL('image/jpeg', 0.85);
+    }
+    box.innerHTML = `<img src="${esc(src)}" alt="Flyer ${esc(t.name)}">`;
+    box.onclick = () => { const w = window.open(); if (w) { w.document.write(`<title>Flyer</title><body style="margin:0;background:#111"><img src="${src}" style="width:100%;display:block">`); } };
+  } catch { box.remove(); }
 }
 
 // Klasemen Juara Umum (dimuat hanya saat dibuka, hemat kuota)
@@ -167,7 +184,7 @@ async function renderDonationSection(tid) {
   let d;
   try { d = await api(`/api/public/tournaments/${tid}/donations`); } catch { return; }
   if (!d.settings.open && !d.confirmed.length && !d.pending.length) return;
-  const li = (x, i) => `<li><span class="no">${i + 1}</span><span class="nm"><b>${esc(x.name)}</b></span>${x.amount != null ? `<span class="amt">${esc(rupiah(x.amount))}</span>` : ''}</li>`;
+  const li = (x, i) => `<li><span class="no">${i + 1}</span><span class="nm"><b>${esc(x.name)}</b>${x.from_fee ? '<small>lewat biaya daftar</small>' : ''}</span>${x.amount != null ? `<span class="amt">${esc(rupiah(x.amount))}</span>` : ''}</li>`;
   box.innerHTML = `
   <section class="card">
     <div class="page-head"><h2 class="h2">Donasi Hadiah</h2>${d.settings.open ? `<a class="btn sm" href="#/t/${tid}/donasi">💝 Donasi</a>` : '<span class="status st-draft">Donasi ditutup</span>'}</div>
@@ -238,22 +255,38 @@ async function renderMine(tid, mine) {
     box.innerHTML = `<section class="card"><p class="muted">${esc(err.message)}</p></section>`;
     return;
   }
-  box.innerHTML = myStatusCard(reg);
+  box.innerHTML = myStatusCard(reg) + '<div id="repBox"></div>';
+  if (reg.pair && !reg.dropped && reg.tournament.status === 'ongoing') {
+    import('./report-public.js').then((x) => x.renderReportBox($('repBox'), mine)).catch(() => {});
+  }
   const form = $('proofForm');
   if (form) {
+    const pa = $('pa'); const fee = Number(pa.dataset.fee);
+    pa.oninput = () => { const x = Number(pa.value) - fee; $('paInfo').textContent = x > 0 ? `${rupiah(fee)} biaya daftar + ${rupiah(x)} donasi hadiah 🙏` : x < 0 ? `Minimal ${rupiah(fee)}.` : 'Boleh lebih dari biaya daftar — kelebihannya otomatis jadi donasi hadiah atas nama Anda.'; };
     bindForm(form, async (fd) => {
       const file = fd.get('photo');
       if (!file || !file.size) throw new Error('Pilih foto bukti transfer dulu.');
       const small = await shrinkImage(file);
       const body = new FormData();
-      body.set('account', mine.account); body.set('method', fd.get('method')); body.set('photo', small, 'bukti.jpg');
+      body.set('account', mine.account); body.set('method', fd.get('method')); body.set('amount', fd.get('amount') || ''); body.set('photo', small, 'bukti.jpg');
       const res = await fetch(`/api/public/registrants/${mine.id}/proof`, { method: 'POST', body });
       const out = await res.json().catch(() => null);
       if (!res.ok || !out || !out.ok) throw new Error((out && out.error) || 'Gagal mengunggah bukti.');
       toast('Bukti terkirim. Panitia akan memverifikasi.');
-      box.innerHTML = myStatusCard(out.registrant);
+      renderMine(tid, mine);
     });
   }
+}
+
+// Aturan main: setting kamar + wajib screenshot hasil
+function rulesList(t) {
+  const L = String(t.room_rules || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  if (t.report_required) L.push('Wajib kirim screenshot hasil (layar PERHITUNGAN) setelah main');
+  return L;
+}
+function rulesNote(r) {
+  const L = rulesList(r);
+  return L.length ? `<div class="note"><div><b>📋 Aturan main</b><ul class="rules">${L.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : '';
 }
 
 function myStatusCard(r) {
@@ -261,12 +294,17 @@ function myStatusCard(r) {
   if (r.dropped) { status = r.fee_status === 'expired' ? 'Gugur — tidak membayar sampai batas waktu' : 'Tidak aktif'; cls = 'st-cancel'; }
   else if (r.is_reserve) { status = `Cadangan nomor ${r.position}`; cls = 'st-done'; }
   else { status = `Pemain utama nomor ${r.position}`; cls = 'st-live'; }
+  const extra = r.fee_paid_amount ? r.fee_paid_amount - r.fee_amount : 0;
+  const paid = !r.dropped && !r.is_reserve && ['paid', 'waived'].includes(r.fee_status)
+    ? `<p class="ok-text"><b>${r.fee_status === 'waived' ? 'Bebas biaya daftar.' : r.fee_paid_amount ? `Lunas ${esc(rupiah(r.fee_paid_amount))}` : 'Pembayaran lunas.'}</b>${extra > 0 ? ` (biaya daftar ${esc(rupiah(r.fee_amount))} + donasi hadiah ${esc(rupiah(extra))})` : ''} Terima kasih!</p>` : '';
+  const claimedAmt = r.fee_status === 'claimed' && r.fee_paid_amount ? `<p class="small">Nominal yang Anda kirim: <b>${esc(rupiah(r.fee_paid_amount))}</b>${extra > 0 ? ` — termasuk donasi ${esc(rupiah(extra))} 🙏` : ''}</p>` : '';
   const needPay = !r.dropped && !r.is_reserve && r.fee_amount > 0 && ['unpaid', 'claimed'].includes(r.fee_status);
   const payBlock = needPay ? `
     <div class="pay">
       ${r.fee_status === 'claimed'
         ? '<p class="ok-text"><b>Bukti transfer sudah dikirim.</b> Menunggu verifikasi panitia. Anda bisa mengirim ulang bila salah foto.</p>'
-        : `<p><b>Bayar ${esc(rupiah(r.fee_amount))}</b> paling lambat <b>${esc(fmtDate(r.fee_due))}</b>. Lewat batas waktu, pendaftaran otomatis gugur dan digantikan cadangan.</p>`}
+        : `<p><b>Bayar minimal ${esc(rupiah(r.fee_amount))}</b> paling lambat <b>${esc(fmtDate(r.fee_due))}</b>. Lewat batas waktu, pendaftaran otomatis gugur dan digantikan cadangan.</p>`}
+      ${claimedAmt}
       ${r.fee_reject_note && r.fee_status === 'unpaid' ? `<p class="err-text">Bukti sebelumnya ditolak: ${esc(r.fee_reject_note)}</p>` : ''}
       ${r.pay_info ? `<div class="pay-info">${esc(r.pay_info)}</div>` : ''}
       <form id="proofForm" novalidate>
@@ -274,11 +312,12 @@ function myStatusCard(r) {
           <div class="field"><label for="pm">Dibayar lewat</label><select id="pm" name="method"><option>BCA</option><option>DANA</option><option>QRIS</option><option>Lainnya</option></select></div>
           <div class="field"><label for="pp">Foto bukti transfer</label><input id="pp" name="photo" type="file" accept="image/*" required></div>
         </div>
+        <div class="field"><label for="pa">Jumlah yang ditransfer</label><input id="pa" name="amount" type="number" inputmode="numeric" min="${r.fee_amount}" step="1000" value="${r.fee_paid_amount || r.fee_amount}" data-fee="${r.fee_amount}">
+          <small class="muted" id="paInfo">Boleh lebih dari biaya daftar — kelebihannya otomatis jadi donasi hadiah atas nama Anda.</small></div>
         <div class="msg"></div>
         <button class="btn block" type="submit">Kirim Bukti Transfer</button>
       </form>
     </div>` : '';
-  const paid = !r.dropped && !r.is_reserve && ['paid', 'waived'].includes(r.fee_status) ? '<p class="ok-text"><b>Pembayaran lunas.</b> Terima kasih!</p>' : '';
   const pairBox = r.pair ? `
     <div class="note ok">
       <div><b>Pasangan Anda:</b> ${esc(r.pair.name)}${r.pair.partner ? ` <small class="muted">(rekan: ${esc(r.pair.partner.nickname)} · ${esc(r.pair.partner.account_name)})</small>` : ''}</div>
@@ -287,7 +326,7 @@ function myStatusCard(r) {
     </div>` : '';
   const gardu = r.gardu && !r.dropped ? `
     <div class="note">
-      <b>Wajib main lewat Gardu PORDI Depok di HGI</b>${r.gardu.id ? ` (ID Gardu ${esc(r.gardu.id)})` : ''}. Hasil pertandingan lewat link biasa tidak sah.
+      Boleh main lewat <b>Gardu PORDI Depok</b> di HGI${r.gardu.id ? ` (ID Gardu ${esc(r.gardu.id)})` : ''} — tidak wajib.
       ${r.gardu.link ? `<a class="btn sm alt" href="${esc(r.gardu.link)}" target="_blank" rel="noopener">Join gardu</a>` : ''}
     </div>` : '';
   return `
@@ -296,7 +335,7 @@ function myStatusCard(r) {
     <p style="margin:0 0 4px"><b>${esc(r.nickname)}</b> <span class="muted">${esc(r.account_name)}</span></p>
     <span class="status ${cls}">${esc(status)}</span>
     ${r.is_reserve && !r.dropped ? '<p class="small muted">Cadangan otomatis naik bila ada pemain utama yang gugur. Cadangan belum perlu membayar.</p>' : ''}
-    ${pairBox}${paid}${payBlock}${gardu}
+    ${pairBox}${paid}${payBlock}${r.pair && !r.dropped ? rulesNote(r) : ''}${gardu}
   </section>`;
 }
 
@@ -329,22 +368,49 @@ async function renderRegister(tid) {
   <section class="card">
     <div class="muted small">${seriesLine(t)}</div>
     <h1 class="t-title">${full ? 'Daftar Cadangan' : 'Daftar'} · ${esc(t.name)}</h1>
-    <p class="muted small">Daftar perorangan. Pasangan akan diacak oleh panitia.${t.fee.on ? ` Biaya daftar <b>${esc(rupiah(t.fee.amount))}</b>, dibayar setelah terdaftar (batas ${t.fee.hours} jam).` : ''}${full ? ' <b>Kuota pemain utama sudah penuh</b> — Anda akan masuk daftar cadangan.' : ''}</p>
+    <p class="muted small">Daftar perorangan. Pasangan akan diacak oleh panitia.${t.fee.on && !full ? ` Biaya daftar minimal <b>${esc(rupiah(t.fee.amount))}</b> — bukti transfer bisa dilampirkan sekarang atau dikirim setelah terdaftar (batas ${t.fee.hours} jam). Kelebihan bayar otomatis masuk donasi hadiah.` : ''}${t.fee.on && full ? ' Cadangan belum perlu membayar; bayar setelah naik menjadi pemain utama.' : ''}${full ? ' <b>Kuota pemain utama sudah penuh</b> — Anda akan masuk daftar cadangan.' : ''}</p>
     <form id="regForm" novalidate autocomplete="on">
       <div class="field"><label for="rNick">Nama panggilan *</label><input id="rNick" name="nickname" maxlength="40" required autocomplete="nickname"></div>
       <div class="field"><label for="rAcc">Nama akun HGI *</label><input id="rAcc" name="account_name" maxlength="40" required autocomplete="off" autocapitalize="off" spellcheck="false">
         <small>Tulis persis seperti di aplikasi HGI. Dipakai untuk poin Juara Umum.</small></div>
-      <div class="field"><label for="rDom">Domisili / klub *</label><input id="rDom" name="domicile" maxlength="60" required></div>
+      <div class="row2">
+        <div class="field"><label for="rDom">Domisili *</label><input id="rDom" name="domicile" maxlength="60" required placeholder="mis. Depok"></div>
+        <div class="field"><label for="rClub">Klub <small class="muted">(opsional)</small></label><input id="rClub" name="club" maxlength="60" placeholder="mis. PCC Depok"></div>
+      </div>
+      ${t.fee.on && !full ? `
+      <fieldset class="pay-f"><legend>Bukti transfer (opsional) · minimal ${esc(rupiah(t.fee.amount))}</legend>
+        ${t.fee.pay_info ? `<div class="pay-info">${esc(t.fee.pay_info)}</div>` : ''}
+        <div class="row2">
+          <div class="field"><label for="rPm">Dibayar lewat</label><select id="rPm" name="method"><option>BCA</option><option>DANA</option><option>QRIS</option><option>Lainnya</option></select></div>
+          <div class="field"><label for="rPa">Jumlah ditransfer</label><input id="rPa" name="amount" type="number" inputmode="numeric" min="${t.fee.amount}" step="1000" value="${t.fee.amount}"></div>
+        </div>
+        <small class="muted" id="rPaInfo">Boleh lebih — kelebihannya otomatis jadi donasi hadiah atas nama Anda.</small>
+        <div class="field"><label for="rPp">Foto bukti transfer</label><input id="rPp" name="photo" type="file" accept="image/*"><small class="muted">Belum transfer? Kosongkan saja — kirim bukti nanti lewat "Pendaftaran saya".</small></div>
+      </fieldset>` : ''}
       <div class="msg"></div>
       <button class="btn block" type="submit">${full ? 'Daftar sebagai Cadangan' : 'Kirim Pendaftaran'}</button>
     </form>
   </section>`;
+  const needPay = t.fee.on && !full;
+  if (needPay) $('rPa').oninput = () => { const x = Number($('rPa').value) - t.fee.amount; $('rPaInfo').textContent = x > 0 ? `${rupiah(t.fee.amount)} biaya daftar + ${rupiah(x)} donasi hadiah 🙏` : x < 0 ? `Minimal ${rupiah(t.fee.amount)}.` : 'Boleh lebih — kelebihannya otomatis jadi donasi hadiah atas nama Anda.'; };
   bindForm($('regForm'), async (fd) => {
-    const body = { nickname: fd.get('nickname'), account_name: fd.get('account_name'), domicile: fd.get('domicile') };
+    const body = { nickname: fd.get('nickname'), account_name: fd.get('account_name'), domicile: fd.get('domicile'), club: fd.get('club') || '' };
+    if (!String(body.nickname || '').trim() || !String(body.account_name || '').trim() || !String(body.domicile || '').trim()) throw new Error('Lengkapi nama, akun HGI, dan domisili.');
+    let form;
+    if (needPay) {
+      const photo = fd.get('photo');
+      if (photo && photo.size) {
+      if (!(Number(fd.get('amount')) >= t.fee.amount)) throw new Error(`Jumlah ditransfer minimal ${rupiah(t.fee.amount)}.`);
+      form = new FormData();
+      Object.entries(body).forEach(([k, v]) => form.set(k, v));
+      form.set('method', fd.get('method')); form.set('amount', fd.get('amount'));
+      form.set('photo', await shrinkImage(photo), 'bukti.jpg');
+      }
+    }
     if (!confirm(`Pastikan nama akun HGI sudah benar:\n\n${String(body.account_name).trim()}\n\nLanjutkan?`)) return;
-    const r = await api(`/api/public/tournaments/${tid}/register`, { method: 'POST', body });
+    const r = await api(`/api/public/tournaments/${tid}/register`, form ? { method: 'POST', form } : { method: 'POST', body });
     saveMyReg(tid, r.registrant);
-    toast(r.registrant.is_reserve ? 'Terdaftar sebagai cadangan.' : 'Pendaftaran berhasil!');
+    toast(r.registrant.is_reserve ? 'Terdaftar sebagai cadangan.' : r.registrant.fee_status === 'claimed' ? 'Pendaftaran berhasil! Bukti transfer menunggu verifikasi panitia.' : r.registrant.fee_status === 'unpaid' ? 'Pendaftaran berhasil! Jangan lupa kirim bukti transfer sebelum batas waktu.' : 'Pendaftaran berhasil!');
     location.hash = `#/t/${tid}`;
   });
 }

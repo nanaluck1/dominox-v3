@@ -3,6 +3,7 @@ import { HttpError, json, readJson, str, uuid, nowIso } from '../lib/http.js';
 import { parseJson, oneOf } from '../lib/validate.js';
 import { feeOf, dueFrom, countMain, expireUnpaid } from '../lib/registration.js';
 import { readImage, putImage } from '../lib/files.js';
+import { paidAmount, feeExtraStmts } from '../lib/fee-extra.js';
 import { audit } from '../lib/audit.js';
 import { loadGroupStage } from './matches.js';
 import { maybeAutoKnockout } from './knockout.js';
@@ -14,6 +15,12 @@ function accountKey(s) {
   return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+// Nama klub: spasi dirapikan, kosong = null
+export function cleanClub(v) {
+  const c = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return c || null;
+}
+
 function publicTournament(t) {
   const fee = feeOf(t);
   const on = parseJson(t.online_json);
@@ -23,12 +30,15 @@ function publicTournament(t) {
     organizer_name: t.organizer_name, format: t.format, group_mode: t.group_mode,
     reg_open: t.status === 'registration' && !!t.reg_open,
     reg_quota: t.reg_quota, main_count: t.main_count || 0, reserve_count: t.reserve_count || 0,
-    fee: { on: fee.on, amount: fee.amount, hours: fee.hours },
+    fee: { on: fee.on, amount: fee.amount, hours: fee.hours, pay_info: fee.on ? fee.pay_info : '' },
     play_time: on.play_time || null, group_deadline: on.group_deadline || null,
+    room_rules: on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI', report_required: on.report_required ?? true,
+    logo_url: t.organizer_logo_key ? '/files/' + t.organizer_logo_key : null,
+    flyer_url: t.flyer_key ? '/files/' + t.flyer_key : null,
   };
 }
 
-async function getTournament(db, id) {
+export async function getTournament(db, id) {
   const t = await db.prepare(
     `SELECT t.*, s.name AS series_name FROM tournaments t LEFT JOIN series s ON s.id = t.series_id WHERE t.id = ? AND t.archived = 0`
   ).bind(id).first();
@@ -58,12 +68,14 @@ async function ownView(db, reg, t) {
   const on = parseJson(t.online_json);
   const registered = !reg.dropped;
   return {
-    id: reg.id, nickname: reg.nickname, account_name: reg.account_name, domicile: reg.domicile,
+    id: reg.id, nickname: reg.nickname, account_name: reg.account_name, domicile: reg.domicile, club: reg.club || null,
     is_reserve: !!reg.is_reserve, dropped: !!reg.dropped, position: registered ? await positionOf(db, reg) : null,
     fee_status: reg.fee_status, fee_due: reg.fee_due, fee_amount: fee.on ? fee.amount : 0,
     fee_reject_note: reg.fee_reject_note, pay_info: fee.on ? fee.pay_info : '', has_proof: !!reg.fee_proof_key,
+    fee_paid_amount: reg.fee_paid_amount || null,
     // Info khusus peserta terdaftar (tidak tampil di halaman publik)
     gardu: registered && on.gardu_on ? { id: on.gardu_id || '', link: on.gardu_link || '' } : null,
+    room_rules: on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI', report_required: on.report_required ?? true,
     pair: registered && reg.pair_id ? await pairInfo(db, reg) : null,
     tournament: { id: t.id, name: t.name, status: t.status },
   };
@@ -80,7 +92,7 @@ async function pairInfo(db, reg) {
   return { name: p.name, partner, group_name: p.group_name || null, group_wa_link: p.wa_link || null };
 }
 
-async function ipLimit(db, request, action, max, minutes) {
+export async function ipLimit(db, request, action, max, minutes) {
   const ip = request.headers.get('CF-Connecting-IP') || 'local';
   const since = new Date(Date.now() - minutes * 60000).toISOString();
   const r = await db.prepare('SELECT COUNT(*) AS n FROM audit_log WHERE action = ? AND entity_id = ? AND at > ?').bind(action, ip, since).first();
@@ -88,10 +100,10 @@ async function ipLimit(db, request, action, max, minutes) {
   return ip;
 }
 
-async function getOwnReg(db, rid, account) {
+export async function getOwnReg(db, rid, account) {
   const reg = await db.prepare('SELECT * FROM registrants WHERE id = ?').bind(rid).first();
   // Pemilik dibuktikan dengan id pendaftaran (acak) + nama akun yang sama
-  if (!reg || accountKey(reg.account_name) !== accountKey(account)) throw new HttpError(404, 'Data pendaftaran tidak ditemukan.', 'not_found');
+  if (!reg || (accountKey(reg.account_name) !== accountKey(account) && accountKey(reg.account_prev) !== accountKey(account))) throw new HttpError(404, 'Data pendaftaran tidak ditemukan.', 'not_found');
   return reg;
 }
 
@@ -131,9 +143,9 @@ export async function handlePublic(request, env, path) {
     const t = await getTournament(db, m[1]);
     await expireUnpaid(db, t);
     const { results } = await db.prepare(
-      'SELECT nickname, account_name, domicile, is_reserve, fee_status FROM registrants WHERE tournament_id = ? AND dropped = 0 ORDER BY created_at ASC'
+      'SELECT nickname, account_name, domicile, club, is_reserve, fee_status FROM registrants WHERE tournament_id = ? AND dropped = 0 ORDER BY created_at ASC'
     ).bind(t.id).all();
-    const pub = (r) => ({ nickname: r.nickname, account_name: r.account_name, domicile: r.domicile, fee_status: r.fee_status });
+    const pub = (r) => ({ nickname: r.nickname, account_name: r.account_name, domicile: r.domicile, club: r.club || null, fee_status: r.fee_status });
     return json({
       ok: true,
       tournament: publicTournament(await withCounts(db, t)),
@@ -170,24 +182,46 @@ export async function handlePublic(request, env, path) {
     if (t.status !== 'registration' || !t.reg_open) throw new HttpError(409, 'Pendaftaran turnamen ini sudah ditutup.', 'closed');
     // 60 per 10 menit per IP: banyak pelanggan seluler berbagi IP yang sama (CGNAT) saat berebut kuota
     const ip = await ipLimit(db, request, 'public.register', 60, 10);
-    const body = await readJson(request, 8 * 1024);
+    // JSON (tanpa biaya / cadangan) atau multipart (dengan bukti transfer)
+    const ct = request.headers.get('Content-Type') || '';
+    let body; let form = null;
+    if (ct.includes('multipart/form-data')) { form = await request.formData(); body = Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === 'string')); }
+    else body = await readJson(request, 8 * 1024);
     const nickname = str(body.nickname, { max: 40, required: true, label: 'Nama panggilan' });
     const account = str(body.account_name, { max: 40, required: true, label: 'Nama akun HGI' }).replace(/\s+/g, ' ');
-    const domicile = str(body.domicile, { max: 60, required: true, label: 'Domisili / klub' });
+    const domicile = str(body.domicile, { max: 60, required: true, label: 'Domisili' });
+    const club = cleanClub(body.club);
     await expireUnpaid(db, t);
     const dup = await db.prepare('SELECT id FROM registrants WHERE tournament_id = ? AND dropped = 0 AND lower(account_name) = ?')
       .bind(t.id, accountKey(account)).first();
     if (dup) throw new HttpError(409, `Akun HGI "${account}" sudah terdaftar di turnamen ini.`, 'duplicate');
     const fee = feeOf(t);
     const isReserve = t.reg_quota ? (await countMain(db, t.id)) >= t.reg_quota : false;
+    // Bukti transfer boleh dilampirkan saat daftar (opsional). Tanpa bukti → "belum bayar" dengan batas waktu.
+    let proof = null;
+    const photo = form && form.get('photo');
+    if (fee.on && !isReserve && photo && typeof photo !== 'string' && photo.size) {
+      proof = {
+        method: oneOf(String(body.method || ''), ['BCA', 'DANA', 'QRIS', 'Lainnya'], { label: 'Metode bayar' }),
+        amount: paidAmount(body.amount, fee),
+        img: await readImage(photo),
+      };
+    }
     const id = uuid();
+    let proofKey = null;
+    if (proof) { proofKey = `proof/${t.id}/${id}-${Date.now()}.${proof.img.ext}`; await putImage(env, proofKey, proof.img); }
     // Cari pemain lama dengan akun yang sama (untuk poin Juara Umum)
     const pa = await db.prepare('SELECT player_id FROM player_accounts WHERE account_key = ?').bind(accountKey(account)).first();
+    const now = nowIso();
     await db.prepare(
-      `INSERT INTO registrants (id, tournament_id, player_id, nickname, account_name, domicile, is_reserve, fee_status, fee_due, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(id, t.id, pa ? pa.player_id : null, nickname, account, domicile, isReserve ? 1 : 0,
-      fee.on && !isReserve ? 'unpaid' : 'none', fee.on && !isReserve ? dueFrom(fee.hours) : null, nowIso()).run();
+      `INSERT INTO registrants (id, tournament_id, player_id, nickname, account_name, domicile, club, is_reserve, fee_status, fee_due, fee_method, fee_proof_key, fee_claim_at, fee_paid_amount, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(id, t.id, pa ? pa.player_id : null, nickname, account, domicile, club, isReserve ? 1 : 0,
+      proof ? 'claimed' : fee.on && !isReserve ? 'unpaid' : 'none', fee.on && !isReserve ? dueFrom(fee.hours) : null, proof ? proof.method : null, proofKey, proof ? now : null, proof ? proof.amount : null, now).run();
+    if (proof) {
+      const reg0 = { id, nickname };
+      await db.batch(feeExtraStmts(db, t, reg0, { amount: proof.amount, status: 'pending', method: proof.method, proofKey }));
+    }
     await audit(db, { tournament_id: t.id, action: 'public.register', entity: 'ip', entity_id: ip, data: { registrant: id, account } });
     const reg = await db.prepare('SELECT * FROM registrants WHERE id = ?').bind(id).first();
     return json({ ok: true, registrant: await ownView(db, reg, t) }, 201);
@@ -215,11 +249,15 @@ export async function handlePublic(request, env, path) {
     if (reg.is_reserve) throw new HttpError(409, 'Cadangan belum perlu membayar. Tunggu sampai naik menjadi pemain utama.', 'reserve');
     if (!['unpaid', 'claimed'].includes(reg.fee_status)) throw new HttpError(409, 'Pembayaran Anda sudah diproses.', 'done');
     const method_ = oneOf(String(form.get('method') || ''), ['BCA', 'DANA', 'QRIS', 'Lainnya'], { label: 'Metode bayar' });
+    const amount = paidAmount(form.get('amount'), feeOf(t)); // minimal biaya daftar; kelebihan = donasi
     const img = await readImage(form.get('photo'));
     const key = `proof/${t.id}/${reg.id}-${Date.now()}.${img.ext}`;
     await putImage(env, key, img);
-    await db.prepare("UPDATE registrants SET fee_status = 'claimed', fee_method = ?, fee_proof_key = ?, fee_claim_at = ? WHERE id = ?")
-      .bind(method_, key, nowIso(), reg.id).run();
+    await db.batch([
+      db.prepare("UPDATE registrants SET fee_status = 'claimed', fee_method = ?, fee_proof_key = ?, fee_claim_at = ?, fee_paid_amount = ? WHERE id = ?")
+        .bind(method_, key, nowIso(), amount, reg.id),
+      ...feeExtraStmts(db, t, reg, { amount, status: 'pending', method: method_, proofKey: key }),
+    ]);
     await audit(db, { tournament_id: t.id, action: 'public.proof', entity: 'ip', entity_id: ip, data: { registrant: reg.id } });
     const fresh = await db.prepare('SELECT * FROM registrants WHERE id = ?').bind(reg.id).first();
     return json({ ok: true, registrant: await ownView(db, fresh, t) });

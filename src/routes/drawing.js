@@ -2,20 +2,12 @@
 // Alur draw_status: none → paired (pasangan jadi) → grouped (grup jadi) → locked (jadwal dibuat)
 import { HttpError, json, readJson, str, uuid, nowIso } from '../lib/http.js';
 import { requireUser } from '../lib/auth.js';
-import { int, url, parseJson } from '../lib/validate.js';
+import { int, url, parseJson, oneOf } from '../lib/validate.js';
 import { feeOf } from '../lib/registration.js';
 import { audit } from '../lib/audit.js';
+import { shuffle, pairUp, spreadGroups, regKey, SEP_MODES } from '../lib/separate.js';
 
-// Acak yang adil (crypto), bukan Math.random
-export function shuffle(arr) {
-  const a = arr.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const r = new Uint32Array(1); crypto.getRandomValues(r);
-    const j = r[0] % (i + 1);
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
+export { shuffle };
 
 // Jadwal setengah kompetisi (setiap tim bertemu sekali) — metode lingkaran
 export function roundRobin(ids) {
@@ -55,22 +47,32 @@ const pairName = (a, b) => `${a.nickname} / ${b.nickname}`;
 
 export async function drawingState(db, t) {
   const regs = (await db.prepare(
-    'SELECT id, nickname, account_name, domicile, is_reserve, dropped, fee_status, pair_id FROM registrants WHERE tournament_id = ? AND dropped = 0 ORDER BY created_at'
+    'SELECT id, nickname, account_name, domicile, club, is_reserve, dropped, fee_status, pair_id FROM registrants WHERE tournament_id = ? AND dropped = 0 ORDER BY created_at'
   ).bind(t.id).all()).results;
-  const pairs = (await db.prepare('SELECT id, name, reg1_id, reg2_id, group_id, draw_pos FROM pairs WHERE tournament_id = ? ORDER BY draw_pos, created_at').bind(t.id).all()).results;
+  const pairs = (await db.prepare('SELECT id, name, reg1_id, reg2_id, group_id, draw_pos, manual FROM pairs WHERE tournament_id = ? ORDER BY draw_pos, created_at').bind(t.id).all()).results;
   const groups = (await db.prepare('SELECT id, group_no, name, wa_link FROM groups WHERE tournament_id = ? ORDER BY group_no').bind(t.id).all()).results;
   const mc = await db.prepare('SELECT COUNT(*) AS n FROM matches WHERE tournament_id = ? AND stage = ?').bind(t.id, 'group').first();
   const fee = feeOf(t);
   const byId = Object.fromEntries(regs.map((r) => [r.id, r]));
   const ok = (r) => !r.is_reserve && (!fee.on || ['paid', 'waived'].includes(r.fee_status));
+  const sep = t.draw_sep || 'club';
+  const keyOf = (id) => (byId[id] ? regKey(byId[id], sep) : null);
+  const pairKeys = (p) => [keyOf(p.reg1_id), keyOf(p.reg2_id)].filter(Boolean);
+  // Grup yang masih berisi klub/domisili sama
+  const groupWarn = groups.map((g) => {
+    const cnt = {}; pairs.filter((p) => p.group_id === g.id).forEach((p) => new Set(pairKeys(p)).forEach((k) => { cnt[k] = (cnt[k] || 0) + 1; }));
+    const dup = Object.entries(cnt).filter(([, n]) => n > 1).map(([k, n]) => ({ key: k.slice(2), n }));
+    return dup.length ? { group: g.name, dup } : null;
+  }).filter(Boolean);
   return {
-    draw_status: t.draw_status, status: t.status, reg_open: !!t.reg_open,
+    sep, draw_status: t.draw_status, status: t.status, reg_open: !!t.reg_open, group_warn: groupWarn,
     eligible_count: regs.filter(ok).length,
     unpaid: regs.filter((r) => !r.is_reserve && !ok(r)).map((r) => ({ id: r.id, nickname: r.nickname, account_name: r.account_name, fee_status: r.fee_status })),
-    unpaired: t.draw_status === 'none' ? [] : regs.filter((r) => ok(r) && !r.pair_id).map((r) => ({ id: r.id, nickname: r.nickname, account_name: r.account_name })),
+    unpaired: regs.filter((r) => ok(r) && !r.pair_id).map((r) => ({ id: r.id, nickname: r.nickname, account_name: r.account_name, club: r.club, domicile: r.domicile })),
     pairs: pairs.map((p) => ({
-      id: p.id, name: p.name, group_id: p.group_id,
-      players: [byId[p.reg1_id], byId[p.reg2_id]].filter(Boolean).map((r) => ({ id: r.id, nickname: r.nickname, account_name: r.account_name, domicile: r.domicile })),
+      id: p.id, name: p.name, group_id: p.group_id, manual: !!p.manual,
+      same: (() => { const k = [keyOf(p.reg1_id), keyOf(p.reg2_id)]; return !!k[0] && k[0] === k[1]; })(),
+      players: [byId[p.reg1_id], byId[p.reg2_id]].filter(Boolean).map((r) => ({ id: r.id, nickname: r.nickname, account_name: r.account_name, domicile: r.domicile, club: r.club })),
     })),
     groups, match_count: mc ? mc.n : 0, played: await playedCount(db, t.id),
     free: ['locked', 'ko'].includes(t.draw_status) ? regs.filter((r) => !r.pair_id).map((r) => ({ id: r.id, nickname: r.nickname, account_name: r.account_name, is_reserve: !!r.is_reserve })) : [],
@@ -116,27 +118,75 @@ export async function handleDrawing(request, env, path) {
   const body = await readJson(request);
   const locked = t.draw_status === 'locked' || t.draw_status === 'ko';
   const notLocked = () => { if (locked) throw new HttpError(409, 'Drawing sudah dikunci. Reset grup dulu bila perlu diubah.', 'locked'); };
+  let notice = null;
 
   switch (action) {
-    case 'pair': { // Acak pasangan (mengulang dari awal)
+    case 'pair': { // Acak pasangan (klub/domisili sama diusahakan dipisah). keep_manual = pasangan manual tidak diubah
       notLocked();
-      const { results: regs } = await db.prepare(`SELECT id, nickname FROM registrants WHERE ${eligibleSql(t)} ORDER BY created_at`).bind(t.id).all();
-      if (regs.length < 4) throw new HttpError(409, 'Minimal 4 pemain utama (yang lunas) untuk diacak.', 'too_few');
-      const s = shuffle(regs);
-      const stmts = [
-        db.prepare('DELETE FROM groups WHERE tournament_id = ?').bind(t.id),
-        db.prepare('DELETE FROM pairs WHERE tournament_id = ?').bind(t.id),
-        db.prepare('UPDATE registrants SET pair_id = NULL WHERE tournament_id = ?').bind(t.id),
-      ];
-      for (let i = 0; i + 1 < s.length; i += 2) {
+      const keep = !!body.keep_manual;
+      const manual = keep ? (await db.prepare('SELECT id, reg1_id, reg2_id FROM pairs WHERE tournament_id = ? AND manual = 1').bind(t.id).all()).results : [];
+      const inManual = new Set(manual.flatMap((p) => [p.reg1_id, p.reg2_id]));
+      const { results: all } = await db.prepare(`SELECT id, nickname, club, domicile FROM registrants WHERE ${eligibleSql(t)} ORDER BY created_at`).bind(t.id).all();
+      const regs = all.filter((r) => !inManual.has(r.id));
+      if (all.length < 4) throw new HttpError(409, 'Minimal 4 pemain utama (yang lunas) untuk diacak.', 'too_few');
+      const res = pairUp(regs, t.draw_sep || 'club');
+      const stmts = [db.prepare('DELETE FROM groups WHERE tournament_id = ?').bind(t.id)];
+      if (keep) {
+        stmts.push(db.prepare('DELETE FROM pairs WHERE tournament_id = ? AND manual = 0').bind(t.id));
+        stmts.push(db.prepare('UPDATE pairs SET group_id = NULL WHERE tournament_id = ?').bind(t.id));
+        stmts.push(db.prepare(`UPDATE registrants SET pair_id = NULL WHERE tournament_id = ? AND pair_id IS NOT NULL AND pair_id NOT IN (SELECT id FROM pairs WHERE tournament_id = ? AND manual = 1)`).bind(t.id, t.id));
+      } else {
+        stmts.push(db.prepare('DELETE FROM pairs WHERE tournament_id = ?').bind(t.id));
+        stmts.push(db.prepare('UPDATE registrants SET pair_id = NULL WHERE tournament_id = ?').bind(t.id));
+      }
+      res.pairs.forEach(([a, b], i) => {
         const pid = uuid();
         stmts.push(db.prepare('INSERT INTO pairs (id, tournament_id, reg1_id, reg2_id, name, draw_pos) VALUES (?, ?, ?, ?, ?, ?)')
-          .bind(pid, t.id, s[i].id, s[i + 1].id, pairName(s[i], s[i + 1]), i / 2 + 1));
-        stmts.push(db.prepare('UPDATE registrants SET pair_id = ? WHERE id IN (?, ?)').bind(pid, s[i].id, s[i + 1].id));
-      }
+          .bind(pid, t.id, a.id, b.id, pairName(a, b), manual.length + i + 1));
+        stmts.push(db.prepare('UPDATE registrants SET pair_id = ? WHERE id IN (?, ?)').bind(pid, a.id, b.id));
+      });
       stmts.push(setDraw(db, t.id, 'paired'));
       await db.batch(stmts);
-      await audit(db, { user_id: user.id, tournament_id: t.id, action: 'drawing.pair', entity: 'tournament', entity_id: t.id, data: { players: regs.length } });
+      notice = res.conflicts ? `${res.conflicts} pasangan masih satu ${t.draw_sep === 'club_dom' ? 'klub/domisili' : 'klub'} (tidak bisa dipisah semua).` : null;
+      await audit(db, { user_id: user.id, tournament_id: t.id, action: 'drawing.pair', entity: 'tournament', entity_id: t.id, data: { players: regs.length, kept: manual.length, conflicts: res.conflicts } });
+      break;
+    }
+    case 'manual-pair': { // Bentuk satu pasangan manual dari dua pemain yang belum berpasangan
+      notLocked();
+      if (t.draw_status === 'grouped') throw new HttpError(409, 'Grup sudah dibagi. Ulang drawing grup dulu (Reset) untuk mengubah pasangan.', 'grouped');
+      const ids = [String(body.reg_a || ''), String(body.reg_b || '')];
+      if (ids[0] === ids[1]) throw new HttpError(400, 'Pilih dua pemain berbeda.', 'invalid');
+      const rs = (await db.prepare(`SELECT id, nickname FROM registrants WHERE ${eligibleSql(t)} AND pair_id IS NULL AND id IN (?, ?)`).bind(t.id, ...ids).all()).results;
+      if (rs.length !== 2) throw new HttpError(400, 'Kedua pemain harus pemain utama (lunas) yang belum berpasangan.', 'invalid');
+      const [a, b] = ids.map((id) => rs.find((r) => r.id === id));
+      const mx = await db.prepare('SELECT COALESCE(MAX(draw_pos), 0) AS n FROM pairs WHERE tournament_id = ?').bind(t.id).first();
+      const pid = uuid();
+      await db.batch([
+        db.prepare('INSERT INTO pairs (id, tournament_id, reg1_id, reg2_id, name, draw_pos, manual) VALUES (?, ?, ?, ?, ?, ?, 1)').bind(pid, t.id, a.id, b.id, pairName(a, b), mx.n + 1),
+        db.prepare('UPDATE registrants SET pair_id = ? WHERE id IN (?, ?)').bind(pid, a.id, b.id),
+        setDraw(db, t.id, 'paired'),
+      ]);
+      await audit(db, { user_id: user.id, tournament_id: t.id, action: 'drawing.manual_pair', entity: 'pair', entity_id: pid, data: { a: a.nickname, b: b.nickname } });
+      break;
+    }
+    case 'unpair': { // Pisahkan satu pasangan (pemain kembali belum berpasangan)
+      notLocked();
+      if (t.draw_status === 'grouped') throw new HttpError(409, 'Grup sudah dibagi. Ulang drawing grup dulu (Reset) untuk mengubah pasangan.', 'grouped');
+      const p = await db.prepare('SELECT id FROM pairs WHERE id = ? AND tournament_id = ?').bind(String(body.pair_id || ''), t.id).first();
+      if (!p) throw new HttpError(404, 'Pasangan tidak ditemukan.', 'not_found');
+      await db.batch([
+        db.prepare('UPDATE registrants SET pair_id = NULL WHERE pair_id = ?').bind(p.id),
+        db.prepare('DELETE FROM pairs WHERE id = ?').bind(p.id),
+      ]);
+      const left = await db.prepare('SELECT COUNT(*) AS n FROM pairs WHERE tournament_id = ?').bind(t.id).first();
+      if (!left.n) await setDraw(db, t.id, 'none').run();
+      break;
+    }
+    case 'settings': { // Pisahkan berdasarkan klub / klub+domisili / tidak dipisah
+      notLocked();
+      const sep = oneOf(body.sep, SEP_MODES, { label: 'Pemisahan' });
+      await db.prepare('UPDATE tournaments SET draw_sep = ?, updated_at = ? WHERE id = ?').bind(sep, nowIso(), t.id).run();
+      t.draw_sep = sep;
       break;
     }
     case 'swap-players': { // Tukar dua pemain antar pasangan
@@ -162,13 +212,19 @@ export async function handleDrawing(request, env, path) {
     case 'groups': { // Bagi pasangan ke grup secara acak
       notLocked();
       if (t.draw_status === 'none') throw new HttpError(409, 'Acak pasangan dulu.', 'bad_state');
-      const { results: pairs } = await db.prepare('SELECT id FROM pairs WHERE tournament_id = ?').bind(t.id).all();
+      const { results: pairs } = await db.prepare(
+        `SELECT p.id, r1.club AS c1, r1.domicile AS d1, r2.club AS c2, r2.domicile AS d2 FROM pairs p
+           LEFT JOIN registrants r1 ON r1.id = p.reg1_id LEFT JOIN registrants r2 ON r2.id = p.reg2_id WHERE p.tournament_id = ?`
+      ).bind(t.id).all();
       const count = int(body.count, { min: 1, max: 64, label: 'Jumlah grup', required: true });
+      const sepMode = t.draw_sep || 'club';
       if (pairs.length < count * 2) throw new HttpError(400, `Pasangan (${pairs.length}) terlalu sedikit untuk ${count} grup. Minimal 2 pasangan per grup.`, 'invalid');
       const gids = Array.from({ length: count }, () => uuid());
       const stmts = [db.prepare('DELETE FROM groups WHERE tournament_id = ?').bind(t.id)];
       gids.forEach((g, i) => stmts.push(db.prepare('INSERT INTO groups (id, tournament_id, group_no, name) VALUES (?, ?, ?, ?)').bind(g, t.id, i + 1, `Grup ${i + 1}`)));
-      shuffle(pairs).forEach((p, i) => stmts.push(db.prepare('UPDATE pairs SET group_id = ?, draw_pos = ? WHERE id = ?').bind(gids[i % count], Math.floor(i / count) + 1, p.id)));
+      const spread = spreadGroups(pairs.map((p) => ({ id: p.id, keys: new Set([regKey({ club: p.c1, domicile: p.d1 }, sepMode), regKey({ club: p.c2, domicile: p.d2 }, sepMode)].filter(Boolean)) })), count, sepMode);
+      spread.groups.forEach((g, gi) => g.forEach((p, i) => stmts.push(db.prepare('UPDATE pairs SET group_id = ?, draw_pos = ? WHERE id = ?').bind(gids[gi], i + 1, p.id))));
+      notice = spread.conflicts ? `Masih ada ${spread.conflicts} pasangan dengan klub${sepMode === 'club_dom' ? '/domisili' : ''} sama di grup yang sama (tidak bisa disebar semua).` : null;
       stmts.push(setDraw(db, t.id, 'grouped'));
       await db.batch(stmts);
       await audit(db, { user_id: user.id, tournament_id: t.id, action: 'drawing.groups', entity: 'tournament', entity_id: t.id, data: { groups: count, pairs: pairs.length } });
@@ -257,6 +313,10 @@ export async function handleDrawing(request, env, path) {
         stmts.push(db.prepare('DELETE FROM pairs WHERE tournament_id = ?').bind(t.id));
         stmts.push(db.prepare('UPDATE registrants SET pair_id = NULL WHERE tournament_id = ?').bind(t.id));
         stmts.push(setDraw(db, t.id, 'none'));
+      } else if (body.stage === 'ungroup') { // hapus pembagian grup, pasangan tetap
+        stmts.push(db.prepare('UPDATE pairs SET group_id = NULL WHERE tournament_id = ?').bind(t.id));
+        stmts.push(db.prepare('DELETE FROM groups WHERE tournament_id = ?').bind(t.id));
+        stmts.push(setDraw(db, t.id, 'paired'));
       } else {
         stmts.push(setDraw(db, t.id, t.draw_status === 'locked' ? 'grouped' : t.draw_status));
       }
@@ -268,5 +328,5 @@ export async function handleDrawing(request, env, path) {
       throw new HttpError(404, 'Alamat API tidak ditemukan.', 'not_found');
   }
   const fresh = await db.prepare('SELECT * FROM tournaments WHERE id = ?').bind(t.id).first();
-  return json({ ok: true, ...(await drawingState(db, fresh)) });
+  return json({ ok: true, notice, ...(await drawingState(db, fresh)) });
 }

@@ -28,7 +28,7 @@ async function tournamentOf(db, id, { publicOnly = false } = {}) {
 
 async function listDonations(db, tid) {
   const { results } = await db.prepare(
-    `SELECT id, donor_name, amount, method, is_anonymous, status, proof_key IS NOT NULL AS has_proof, note, created_by, created_at
+    `SELECT id, donor_name, amount, method, is_anonymous, status, proof_key IS NOT NULL AS has_proof, note, created_by, created_at, source
        FROM donations WHERE tournament_id = ? ORDER BY created_at ASC`
   ).bind(tid).all();
   return results.map((d) => ({ ...d, is_anonymous: !!d.is_anonymous, has_proof: !!d.has_proof }));
@@ -70,7 +70,7 @@ export async function handlePublicDonations(request, env, path) {
     const s = settingsOf(t);
     const list = await listDonations(db, t.id);
     const tot = totals(list);
-    const show = (d) => ({ name: d.is_anonymous ? ANON : d.donor_name, amount: s.show_amounts ? d.amount : null });
+    const show = (d) => ({ name: d.is_anonymous ? ANON : d.donor_name, amount: s.show_amounts ? d.amount : null, from_fee: d.source === 'fee_extra' });
     return json({
       ok: true,
       settings: { open: s.open && t.status !== 'completed', show_amounts: s.show_amounts, bca: s.bca, dana: s.dana, info: s.info, qris_url: qrisUrl(s.qris_key) },
@@ -117,7 +117,7 @@ export async function handlePublicDonations(request, env, path) {
 export async function handlePublicFile(env, url) {
   const key = decodeURIComponent(url.pathname.slice('/files/'.length));
   if (!/^pub\/[A-Za-z0-9/_.-]+$/.test(key)) throw new HttpError(404, 'File tidak ditemukan.', 'not_found');
-  return getFileResponse(env, key, { cacheSeconds: 86400 });
+  return getFileResponse(env, key, { cacheSeconds: 31536000 }) // nama file selalu baru tiap unggah;
 }
 
 // ---------------- ADMIN ----------------
@@ -134,8 +134,8 @@ export async function handleAdminDonations(request, env, path) {
       const list = await listDonations(db, tid);
       // Tandai nama donatur yang tercatat lebih dari sekali (cek kemungkinan dobel)
       const seen = {};
-      list.forEach((d) => { if (d.status !== 'rejected') { const k = d.donor_name.trim().toLowerCase(); seen[k] = (seen[k] || 0) + 1; } });
-      list.forEach((d) => { d.maybe_duplicate = d.status !== 'rejected' && seen[d.donor_name.trim().toLowerCase()] > 1; });
+      list.forEach((d) => { if (d.status !== 'rejected' && d.source !== 'fee_extra') { const k = d.donor_name.trim().toLowerCase(); seen[k] = (seen[k] || 0) + 1; } });
+      list.forEach((d) => { d.maybe_duplicate = d.status !== 'rejected' && d.source !== 'fee_extra' && seen[d.donor_name.trim().toLowerCase()] > 1; });
       const tot = totals(list);
       const s = settingsOf(t);
       return json({
@@ -210,6 +210,7 @@ export async function handleAdminDonations(request, env, path) {
     }
     const user = await requireUser(db, request, 'admin');
     if (!d) throw new HttpError(404, 'Donasi tidak ditemukan.', 'not_found');
+    if (d.source === 'fee_extra') throw new HttpError(409, 'Donasi ini dari kelebihan biaya daftar — atur lewat menu Pendaftar (terima / tolak / koreksi jumlah bayar).', 'fee_extra');
     if (method === 'DELETE') {
       await db.prepare('DELETE FROM donations WHERE id = ?').bind(did).run();
       await audit(db, { user_id: user.id, tournament_id: d.tournament_id, action: 'donation.delete', entity: 'donation', entity_id: did, data: { name: d.donor_name, amount: d.amount } });

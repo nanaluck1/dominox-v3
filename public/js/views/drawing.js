@@ -1,8 +1,11 @@
 // Menu Drawing (admin): acak pasangan → bagi grup → kunci & buat jadwal
 import { api } from '../api.js';
 import { $, esc, toast, fmtDate, loading } from '../ui.js';
+import { openShare } from '../share.js';
 
 const STEP = { none: 1, paired: 2, grouped: 3, locked: 4, ko: 4 };
+const SEP = { club: 'Klub saja', club_dom: 'Klub; bila kosong pakai domisili', none: 'Tidak dipisah (acak murni)' };
+const SEP_HINT = { club: 'dari klub yang sama', club_dom: 'dari klub yang sama (atau domisili sama bila klub kosong)', none: '— (tidak ada pemisahan)' };
 
 export async function renderDrawing(app, ctx, tid) {
   loading(app);
@@ -30,7 +33,7 @@ function draw(app, ctx, tid, usable, s) {
     </li>`;
 
   app.innerHTML = `
-  <section class="page-head"><h1>Drawing</h1></section>
+  <section class="page-head"><h1>Drawing</h1>${s.pairs.length ? '<button type="button" class="btn sm ok" id="drShare">📲 Bagikan hasil drawing</button>' : ''}</section>
   <div class="field"><label for="drT">Turnamen</label><select id="drT">${usable.map((t) => `<option value="${t.id}"${t.id === tid ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
   <ol class="steps">
     <li class="${step > 1 ? 'done' : 'now'}">Acak pasangan</li>
@@ -41,14 +44,25 @@ function draw(app, ctx, tid, usable, s) {
 
   <section class="card">
     <div class="page-head"><h2 class="h2">1. Pasangan <small class="muted">${s.pairs.length} pasangan</small></h2>
-      ${A && !locked ? `<button type="button" class="btn sm" id="btnPair">${s.pairs.length ? '🔀 Acak ulang pasangan' : '🔀 Acak pasangan'}</button>` : ''}</div>
+      ${A && !locked ? `<button type="button" class="btn sm" id="btnPair">${s.pairs.length ? '🔀 Acak ulang semua' : '🔀 Acak pasangan'}</button>` : ''}</div>
+    ${A && !locked ? `<div class="field row-inline"><label for="drSep" class="small"><b>Pisahkan berdasarkan</b></label>
+      <select id="drSep" class="inline-sel">${Object.entries(SEP).map(([k, l]) => `<option value="${k}"${k === s.sep ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <p class="small muted">Pemain ${SEP_HINT[s.sep]} diusahakan tidak dipasangkan &amp; disebar ke grup berbeda.</p>` : ''}
     <p class="small muted">Diacak dari <b>${s.eligible_count}</b> pemain utama${s.unpaid.length ? ' yang sudah lunas' : ''}.</p>
     ${s.unpaid.length ? `<div class="note"><b>${s.unpaid.length} pemain utama belum lunas</b> tidak ikut diacak: ${s.unpaid.map((r) => esc(r.nickname)).join(', ')}. Tandai lunas/gratis di menu Pendaftar, atau jadikan cadangan.</div>` : ''}
-    ${s.unpaired.length ? `<div class="note">⚠️ <b>Belum berpasangan:</b> ${s.unpaired.map((r) => `${esc(r.nickname)} (${esc(r.account_name)})`).join(', ')} — jumlah pemain ganjil. Jadikan cadangan, atau naikkan 1 cadangan lalu acak ulang.</div>` : ''}
+    ${s.unpaired.length && (s.pairs.length || !A) ? `<div class="note"><div>⚠️ <b>Belum berpasangan (${s.unpaired.length}):</b> ${s.unpaired.map((r) => `${esc(r.nickname)}${r.club ? ' (' + esc(r.club) + ')' : ''}`).join(', ')}${s.unpaired.length % 2 ? ' — jumlah ganjil, jadikan 1 pemain cadangan atau naikkan 1 cadangan.' : ''}</div></div>` : ''}
+    ${A && step < 3 && s.unpaired.length >= 2 ? `
+      <details class="fold"${s.pairs.some((p) => p.manual) ? ' open' : ''}><summary>✋ Atur pasangan manual</summary>
+        <p class="small muted">Ketuk 2 pemain untuk dijadikan satu pasangan. Sisanya bisa diacak dengan tombol di bawah.</p>
+        <div class="pick-grid" id="manList">${s.unpaired.map((r) => `<button type="button" class="pl" data-man="${r.id}">${esc(r.nickname)}<small>${esc(r.club || r.domicile || r.account_name)}</small></button>`).join('')}</div>
+        ${s.pairs.length ? '<div class="t-actions"><button type="button" class="btn sm" id="btnPairRest">🔀 Acak sisa pemain (pasangan manual tetap)</button></div>' : ''}
+      </details>` : ''}
     ${s.pairs.length && step < 3 ? `
       ${A && !locked ? '<p class="small muted">Tukar pemain: ketuk satu pemain, lalu ketuk pemain di pasangan lain.</p>' : ''}
       <ol class="pairs" id="pairList">${s.pairs.map((p, i) => `
-        <li class="pair"><span class="no">${i + 1}</span><span class="nm">${p.players.map((x) => `<button type="button" class="pl" data-reg="${x.id}" ${A && !locked ? '' : 'disabled'}>${esc(x.nickname)}<small>${esc(x.account_name)}</small></button>`).join('<span class="sep">/</span>')}</span></li>`).join('')}</ol>` : ''}
+        <li class="pair"><span class="no">${i + 1}</span><span class="nm">${p.players.map((x) => `<button type="button" class="pl" data-reg="${x.id}" ${A && !locked ? '' : 'disabled'}>${esc(x.nickname)}<small>${esc(x.club || x.account_name)}</small></button>`).join('<span class="sep">/</span>')}</span>
+          ${p.manual ? '<span class="status st-draft">manual</span>' : ''}${p.same ? `<span class="status st-cancel" title="Satu klub/domisili">⚠ sama</span>` : ''}
+          ${A && !locked && step < 3 ? `<button type="button" class="btn sm ghost-d" data-unpair="${p.id}" title="Pisahkan pasangan">✕</button>` : ''}</li>`).join('')}</ol>` : ''}
   </section>
 
   ${step >= 2 ? `
@@ -66,6 +80,8 @@ function draw(app, ctx, tid, usable, s) {
         <ul>${byGroup(g.id).map((p) => pairLine(p, { actions: A && !locked ? `<select class="mv" data-pair="${p.id}" aria-label="Pindah ke grup"><option value="">Pindah…</option>${s.groups.filter((x) => x.id !== g.id).map((x) => `<option value="${x.id}">→ ${esc(x.name)}</option>`).join('')}</select>` : '' })).join('')}</ul>
         ${A ? `<div class="wa"><input type="url" class="waIn" data-g="${g.id}" placeholder="Link grup WA ${esc(g.name)}" value="${esc(g.wa_link || '')}"><button type="button" class="btn sm alt waSave" data-g="${g.id}">Simpan</button></div>` : ''}
       </div>`).join('')}</div>
+      ${s.group_warn.length ? `<div class="note">⚠️ Masih ada klub/domisili sama dalam satu grup: ${s.group_warn.map((g) => `<b>${esc(g.group)}</b> (${g.dup.map((x) => `${esc(x.key)} ×${x.n}`).join(', ')})`).join('; ')}. Pindah/tukar pasangan bila perlu.</div>` : ''}
+      ${A && !locked ? '<p class="small"><button type="button" class="btn link" id="btnUngroup">Hapus pembagian grup (pasangan tetap)</button></p>' : ''}
       <p class="small muted">Link grup WA hanya terlihat oleh peserta grup itu di kotak “Pendaftaran saya”, tidak tampil di halaman publik.</p>` : ''}
   </section>` : ''}
 
@@ -100,18 +116,31 @@ function draw(app, ctx, tid, usable, s) {
   ${A && s.pairs.length && !s.played ? '<p class="small"><button type="button" class="btn link" id="btnResetAll">Reset semua drawing (hapus pasangan &amp; grup)</button></p>' : ''}`;
 
   $('drT').onchange = () => { location.hash = '#/drawing/' + $('drT').value; };
+  if ($('drShare')) $('drShare').onclick = () => openShare(tid, { kind: 'drawing' });
   if (!A) return;
 
   const run = async (path, body, msg, confirmText) => {
     if (confirmText && !confirm(confirmText)) return;
     try {
       const out = await api(`/api/admin/tournaments/${tid}/drawing/${path}`, { method: 'POST', body: body || {} });
-      if (msg) toast(msg);
+      if (out.notice) toast((msg ? msg + ' ' : '') + out.notice, 6000); else if (msg) toast(msg);
       draw(app, ctx, tid, usable, out);
     } catch (err) { toast(err.message, 5000); }
   };
 
-  if ($('btnPair')) $('btnPair').onclick = () => run('pair', {}, 'Pasangan diacak.', s.pairs.length ? 'Acak ulang semua pasangan? Grup yang sudah dibagi akan dihapus.' : null);
+  if ($('btnPair')) $('btnPair').onclick = () => run('pair', {}, 'Pasangan diacak.', s.pairs.length ? `Acak ulang SEMUA pasangan?${s.pairs.some((p) => p.manual) ? ' Pasangan manual ikut diacak.' : ''} Grup yang sudah dibagi akan dihapus.` : null);
+  if ($('btnPairRest')) $('btnPairRest').onclick = () => run('pair', { keep_manual: true }, 'Sisa pemain diacak.', 'Acak semua pemain yang bukan pasangan manual?');
+  if ($('drSep')) $('drSep').onchange = () => run('settings', { sep: $('drSep').value }, 'Pengaturan pemisahan disimpan. Berlaku saat acak berikutnya.');
+  if ($('btnUngroup')) $('btnUngroup').onclick = () => run('reset', { stage: 'ungroup' }, 'Pembagian grup dihapus.', 'Hapus pembagian grup? Pasangan tetap.');
+  let man = null;
+  if ($('manList')) $('manList').onclick = (e) => {
+    const b = e.target.closest('[data-man]'); if (!b) return;
+    if (!man) { man = b; b.classList.add('sel'); return; }
+    if (man === b) { b.classList.remove('sel'); man = null; return; }
+    const a = man; man = null;
+    run('manual-pair', { reg_a: a.dataset.man, reg_b: b.dataset.man }, 'Pasangan dibuat.');
+  };
+  app.querySelectorAll('[data-unpair]').forEach((b) => { b.onclick = () => run('unpair', { pair_id: b.dataset.unpair }, 'Pasangan dipisahkan.'); });
   if ($('btnLock')) $('btnLock').onclick = () => run('lock', {}, 'Drawing dikunci. Jadwal fase grup dibuat.', 'Kunci drawing dan buat jadwal pertandingan grup?\n\nGrup & jadwal langsung tampil di halaman publik.');
   if ($('btnUnlock')) $('btnUnlock').onclick = () => run('reset', { stage: 'groups' }, 'Kunci dibuka. Jadwal dihapus.', 'Buka kunci drawing? Jadwal pertandingan grup akan dihapus.');
   if ($('btnResetAll')) $('btnResetAll').onclick = () => run('reset', { stage: 'all' }, 'Drawing direset.', 'Reset SEMUA drawing? Pasangan, grup dan jadwal akan dihapus.');
