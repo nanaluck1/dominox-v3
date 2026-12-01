@@ -1,0 +1,19 @@
+{
+  // DominoX Online v3 — Cloudflare Worker (API + halaman aplikasi)
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dominox-v3",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "dominox-v3",
+      "database_id": "4abb620a-2733-4dca-9070-ae1b2d0cfb65",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // File gambar: flyer, logo, bukti transfer, QRIS
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "dominox-files" }]
+}
