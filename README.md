@@ -12,9 +12,17 @@ Platform turnamen domino online, dibangun ulang di atas Cloudflare.
 ## Status
 - [x] Skema database (16 tabel) — `migrations/0001_init.sql`, sudah terpasang di D1
 - [x] Bucket R2 `dominox-files` untuk gambar
-- [ ] Worker: login admin & API
+- [x] Worker: login admin, aktivasi akun, sesi aman (`src/`)
+- [x] Tampilan awal: Masuk Admin, Aktivasi Akun, beranda (`public/`), PWA
 - [ ] Halaman publik & pendaftaran online
 - [ ] Menu admin
+
+## Uji di komputer sendiri
+```
+node test/dev-server.mjs   # http://localhost:8787, kode aktivasi uji: DX-DEV-0001
+npm test                   # uji otomatis login & keamanan
+```
+Butuh Node.js 22 atau lebih baru.
 
 Aplikasi lama (repo `dominox`, Supabase) tetap dipakai sampai akhir Musim 1.
 
