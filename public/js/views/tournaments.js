@@ -175,10 +175,9 @@ export async function renderTournamentForm(app, ctx, id) {
     <fieldset><legend>Turnamen online</legend>
       <div class="row2">
         <div class="field"><label for="f_play">Patokan jam main</label><input id="f_play" name="play_time" maxlength="40" value="${esc(on.play_time || '20.00 WIB')}"></div>
-        <div class="field"><label for="f_gdl">Batas waktu fase grup (WIB)</label><input id="f_gdl" name="group_deadline" type="datetime-local" value="${toLocalInput(on.group_deadline)}"></div>
+
       </div>
-      <div class="field"><label>Batas waktu babak gugur (WIB)</label><div id="koDl"></div>
-        <small>Dipakai otomatis saat bagan dibuat. Setelah bagan ada, bisa diubah di menu Babak Gugur.</small></div>
+      <p class="small muted">Batas waktu diatur di menu <b>Fase Grup</b> (fase grup) dan <b>Babak Gugur</b> (tiap babak).</p>
       <label class="check"><input type="checkbox" name="auto_double_wo"${on.auto_double_wo ? ' checked' : ''}><span>Laga tanpa hasil sampai batas waktu otomatis <b>WO ganda</b></span></label>
       <div class="field"><label for="f_elig">Syarat peserta</label><input id="f_elig" name="eligibility" maxlength="120" value="${esc(on.eligibility ?? '')}" placeholder="Khusus member grup online PORDI Depok"><small>Tampil di flyer &amp; form daftar; peserta wajib mencentang pernyataan. Kosongkan bila terbuka untuk umum.</small></div>
       <div class="field"><label for="f_rules">Aturan setting kamar HGI</label><textarea id="f_rules" name="room_rules" rows="3" maxlength="500">${esc(on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI')}</textarea><small>Satu baris satu aturan. Tampil di halaman turnamen, kotak peserta & pengingat WA.</small></div>
@@ -203,22 +202,11 @@ export async function renderTournamentForm(app, ctx, id) {
     $('garduBox').hidden = !$('f_garduon').checked;
   };
   $('f_feeon').onchange = sync; $('f_garduon').onchange = sync; sync();
-  // Isian batas waktu tiap babak gugur, mengikuti jumlah tim babak gugur
-  const koDl = (on.ko_deadlines_by_teams || {});
-  const drawKoDl = () => {
-    const box = $('koDl'); if (!box) return;
-    const keep = Object.fromEntries([...box.querySelectorAll('input')].map((i) => [i.name.slice(6), i.value]));
-    let n = 2; const want = Number($('f_ko').value) || 0; while (n < want) n *= 2;
-    const rows = []; for (let k = n; k >= 2 && want >= 2; k /= 2) rows.push(k);
-    const label = (k) => (k === 2 ? 'Final & Juara 3' : k === 4 ? 'Semifinal' : k === 8 ? 'Perempat final' : `${k} besar`);
-    box.innerHTML = rows.length ? rows.map((k) => `<div class="field row-inline"><label for="kd${k}" style="min-width:130px">${label(k)}</label><input id="kd${k}" name="ko_dl_${k}" type="datetime-local" value="${keep[k] ?? toLocalInput(koDl[k])}"></div>`).join('') : '<small class="muted">Isi jumlah tim babak gugur dulu.</small>';
-  };
-  if ($('f_ko')) { $('f_ko').addEventListener('input', drawKoDl); drawKoDl(); }
+
 
   bindForm($('tForm'), async (fd) => {
     const body = formObject($('tForm'), fd);
-    body.ko_dl = {};
-    Object.keys(body).filter((k) => k.startsWith('ko_dl_')).forEach((k) => { if (body[k]) body.ko_dl[k.slice(6)] = body[k]; delete body[k]; });
+
     const r = id
       ? await api(`/api/admin/tournaments/${id}`, { method: 'PUT', body })
       : await api('/api/admin/tournaments', { method: 'POST', body });

@@ -33,7 +33,11 @@ export async function renderKnockout(app, ctx, tid) {
       ? `<p>${ko.teams} tim siap → bagan <b>${ko.bracket_size} tim</b>${ko.bracket_size > ko.teams ? ` (${ko.bracket_size - ko.teams} unggulan teratas dapat bye)` : ''}. Unggulan: juara grup → runner-up → peringkat berikutnya terbaik; tim satu grup tidak bertemu di babak pertama.</p>
          ${A ? '<button type="button" class="btn" id="koGen">🏆 Buat bagan babak gugur</button>' : ''}`
       : `<p class="muted">${esc(ko.reason || 'Belum bisa dibuat.')}</p><p class="small muted">Untuk format Grup + Babak Gugur, bagan dibuat <b>otomatis</b> begitu laga grup terakhir selesai.</p>`}
-  </section>` : `
+  </section>
+  ${A && ko.bracket_size >= 2 ? `<section class="card"><h2 class="h2">⏳ Batas waktu tiap babak</h2>
+    <form id="dlTeams">${(() => { const out = []; for (let k = ko.bracket_size; k >= 2; k /= 2) out.push(k); return out; })().map((k) => `<div class="field row-inline"><label for="dt${k}" style="min-width:130px"><b>${k === 2 ? 'Final &amp; Juara 3' : k === 4 ? 'Semifinal' : k === 8 ? 'Perempat final' : k + ' besar'}</b></label><input id="dt${k}" name="${k}" type="datetime-local" value="${toLocalInput((ko.deadlines_by_teams || {})[k])}"></div>`).join('')}
+    <p class="small muted">Bagan ${ko.bracket_size} tim. Batas waktu dipasang otomatis saat bagan dibuat, dan tetap bisa diubah setelahnya.</p>
+    <button class="btn sm" type="submit">Simpan batas waktu</button></form></section>` : ''}` : `
   <div class="sum-row">
     <div><b>${ko.done}/${ko.total}</b><span>Laga selesai</span></div>
     <div><b>${ko.size}</b><span>Tim di bagan</span></div>
@@ -45,7 +49,7 @@ export async function renderKnockout(app, ctx, tid) {
     ${todo.length ? todo.map((m) => inputCard(m)).join('') : '<p class="muted">Tidak ada laga yang siap dimainkan saat ini.</p>'}</section>` : ''}
   <section class="card"><h2 class="h2">Bagan</h2>${bracketHtml(ko)}</section>
   ${done.length ? `<section class="card"><h2 class="h2">Hasil</h2>${done.map((m) => doneCard(m, canEdit && A)).join('')}</section>` : ''}
-  ${A ? `<section class="card"><h2 class="h2">Batas waktu per babak</h2>
+  ${A ? `<section class="card"><h2 class="h2">⏳ Batas waktu tiap babak</h2>
     <form id="dlForm">${ko.rounds.map((r) => `<div class="field row-inline"><label for="dl${r.round}" style="min-width:120px"><b>${esc(r.name)}</b></label><input id="dl${r.round}" name="${r.round}" type="datetime-local" value="${toLocalInput(ko.deadlines[r.round])}"></div>`).join('')}
     <p class="small muted">Laga tanpa hasil sampai batas waktu otomatis WO ganda bila opsi itu aktif di pengaturan turnamen. Perebutan Juara 3 mengikuti batas waktu Final.</p>
     <button class="btn sm" type="submit">Simpan batas waktu</button></form>
@@ -53,6 +57,11 @@ export async function renderKnockout(app, ctx, tid) {
   </section>` : ''}`}`;
 
   $('koT').onchange = () => { location.hash = '#/gugur/' + $('koT').value; };
+  if ($('dlTeams')) $('dlTeams').onsubmit = async (e) => {
+    e.preventDefault();
+    const by_teams = {}; new FormData($('dlTeams')).forEach((v, k) => { if (v) by_teams[k] = v; });
+    try { await api(`/api/admin/tournaments/${tid}/ko-deadlines`, { method: 'PUT', body: { by_teams } }); toast('Batas waktu disimpan.'); } catch (err) { toast(err.message, 5000); }
+  };
   if ($('koShare')) $('koShare').onclick = () => openShare(tid, { kind: ko.complete ? 'juara' : 'bagan' });
   const reload = async () => { const y = window.scrollY; await renderKnockout(app, ctx, tid); window.scrollTo(0, y); };
   if ($('koGen')) $('koGen').onclick = async () => {

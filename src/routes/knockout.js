@@ -238,7 +238,7 @@ export async function handleKnockout(request, env, path) {
     return json({ ok: true, ...(await withPrize(db, t, await loadKnockout(db, t))) });
   }
 
-  m = path.match(/^\/api\/admin\/tournaments\/([0-9a-f-]{36})\/(knockout|ko-deadlines)$/);
+  m = path.match(/^\/api\/admin\/tournaments\/([0-9a-f-]{36})\/(knockout|ko-deadlines|group-deadline)$/);
   if (!m) throw new HttpError(404, 'Alamat API tidak ditemukan.', 'not_found');
   const t = await db.prepare('SELECT * FROM tournaments WHERE id = ?').bind(m[1]).first();
   if (!t) throw new HttpError(404, 'Turnamen tidak ditemukan.', 'not_found');
@@ -248,7 +248,8 @@ export async function handleKnockout(request, env, path) {
     const ko = await withPrize(db, t, await loadKnockout(db, t));
     const chk = ko.exists ? { ok: false } : await knockoutEntries(db, t);
     return json({ ok: true, ...ko, can_generate: !!chk.ok, reason: chk.reason || null, teams: chk.entries ? chk.entries.length : null,
-      bracket_size: chk.entries ? nextPow2(chk.entries.length) : null,
+      bracket_size: chk.entries ? nextPow2(chk.entries.length) : (t.ko_size ? nextPow2(t.ko_size) : null),
+      deadlines_by_teams: parseJson(t.online_json).ko_deadlines_by_teams || {},
       deadlines: ko.exists ? Object.fromEntries(ko.rounds.map((r) => [r.round, r.deadline])) : parseJson(t.online_json).ko_deadlines || {}, status: t.status });
   }
   if (m[2] === 'knockout' && request.method === 'POST') {
@@ -268,9 +269,34 @@ export async function handleKnockout(request, env, path) {
     await audit(db, { user_id: user.id, tournament_id: t.id, action: 'knockout.delete', entity: 'tournament', entity_id: t.id });
     return json({ ok: true });
   }
+  // Batas waktu fase grup (menu Fase Grup): disimpan & langsung dipasang ke laga grup yang belum selesai
+  if (m[2] === 'group-deadline' && request.method === 'PUT') {
+    const user = await requireUser(db, request, 'admin');
+    const body = await readJson(request);
+    const iso = dateTime(body.deadline, { label: 'Batas waktu fase grup' });
+    const on = parseJson(t.online_json); on.group_deadline = iso;
+    await db.batch([
+      db.prepare('UPDATE tournaments SET online_json = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(on), nowIso(), t.id),
+      db.prepare("UPDATE matches SET deadline = ? WHERE tournament_id = ? AND stage = 'group' AND status IN ('waiting','ready')").bind(iso, t.id),
+    ]);
+    await audit(db, { user_id: user.id, tournament_id: t.id, action: 'group.deadline', entity: 'tournament', entity_id: t.id, data: { deadline: iso } });
+    return json({ ok: true, deadline: iso });
+  }
   if (m[2] === 'ko-deadlines' && request.method === 'PUT') {
     const user = await requireUser(db, request, 'admin');
     const body = await readJson(request);
+    // Sebelum bagan dibuat: batas waktu per jumlah tim (16, 8, 4, 2)
+    if (body.by_teams && typeof body.by_teams === 'object') {
+      const bt = {};
+      for (const [k, v] of Object.entries(body.by_teams)) {
+        if (!/^(2|4|8|16|32|64|128)$/.test(k)) continue;
+        const iso = dateTime(v, { label: `Batas waktu babak ${k} tim` }); if (iso) bt[k] = iso;
+      }
+      const on = parseJson(t.online_json); on.ko_deadlines_by_teams = bt;
+      await db.prepare('UPDATE tournaments SET online_json = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(on), nowIso(), t.id).run();
+      await audit(db, { user_id: user.id, tournament_id: t.id, action: 'knockout.deadlines', entity: 'tournament', entity_id: t.id, data: { by_teams: bt } });
+      return json({ ok: true, by_teams: bt });
+    }
     const src = body.deadlines && typeof body.deadlines === 'object' ? body.deadlines : {};
     const dl = {};
     for (const [k, v] of Object.entries(src)) {

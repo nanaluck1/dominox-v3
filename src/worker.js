@@ -34,7 +34,7 @@ async function handleApi(request, env, url) {
   }
   if (path.startsWith('/api/auth/')) return handleAuth(request, env, path);
   if (/^\/api\/public\/tournaments\/[0-9a-f-]{36}\/(donations|donate)$/.test(path)) return handlePublicDonations(request, env, path);
-  if (/^\/api\/(public|admin)\/tournaments\/[0-9a-f-]{36}\/(knockout|ko-deadlines)$/.test(path)) return handleKnockout(request, env, path);
+  if (/^\/api\/(public|admin)\/tournaments\/[0-9a-f-]{36}\/(knockout|ko-deadlines|group-deadline)$/.test(path)) return handleKnockout(request, env, path);
   if (/^\/api\/public\/registrants\/[0-9a-f-]{36}\/(matches|report)$/.test(path)) return handleReports(request, env, path);
   if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/(reports|report-settings)$|reports\/)/.test(path)) return handleReports(request, env, path);
   if (path.startsWith('/api/public/')) return handlePublic(request, env, path);

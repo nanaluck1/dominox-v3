@@ -92,7 +92,7 @@ function draw(app, ctx, tid, usable, s) {
       ? `<p class="ok-text"><b>Drawing terkunci.</b> ${s.match_count} pertandingan grup sudah dibuat${s.group_deadline ? `, batas waktu ${esc(fmtDate(s.group_deadline))}` : ''}. Grup &amp; jadwal tampil di halaman publik.</p>
          ${A && !s.played ? '<div class="t-actions"><button type="button" class="btn sm alt" id="btnUnlock">Buka kunci (hapus jadwal)</button></div>' : ''}
          ${s.played ? '<p class="small muted">Sudah ada hasil pertandingan, drawing tidak bisa diubah lagi.</p>' : ''}`
-      : `<p class="small muted">Setelah dikunci, setiap pasangan bertemu sekali dengan pasangan lain di grupnya. ${s.group_deadline ? `Batas waktu fase grup: <b>${esc(fmtDate(s.group_deadline))}</b>.` : 'Batas waktu fase grup belum diatur (menu Turnamen → Ubah).'}</p>
+      : `<p class="small muted">Setelah dikunci, setiap pasangan bertemu sekali dengan pasangan lain di grupnya. ${s.group_deadline ? `Batas waktu fase grup: <b>${esc(fmtDate(s.group_deadline))}</b>.` : 'Batas waktu fase grup bisa diatur di menu Fase Grup.'}</p>
          ${A ? '<button type="button" class="btn" id="btnLock">🔒 Kunci drawing &amp; buat jadwal</button>' : ''}`}
   </section>` : ''}
 

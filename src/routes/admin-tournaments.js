@@ -56,7 +56,8 @@ function readForm(body, existing) {
     gardu_on: bool(body.gardu_on),
     gardu_id: str(body.gardu_id, { max: 30, label: 'ID gardu' }),
     gardu_link: url(body.gardu_link, { label: 'Link gardu' }),
-    group_deadline: dateTime(body.group_deadline, { label: 'Batas waktu fase grup' }),
+    // Batas waktu diatur di menu Fase Grup & Babak Gugur; form turnamen tidak mengubahnya
+    group_deadline: body.group_deadline === undefined ? (exOnline.group_deadline ?? null) : dateTime(body.group_deadline, { label: 'Batas waktu fase grup' }),
     // Batas waktu tiap babak gugur, diatur sebelum bagan dibuat (kunci = jumlah tim di babak itu: 64, 32, 16, 8, 4, 2)
     ko_deadlines_by_teams: body.ko_dl === undefined ? (exOnline.ko_deadlines_by_teams || {}) : Object.fromEntries(
       Object.entries(body.ko_dl && typeof body.ko_dl === 'object' ? body.ko_dl : {})

@@ -22,7 +22,7 @@ const NAV = [
   { hash: '#/turnamen', label: 'Turnamen', match: /^#\/turnamen/ },
   { hash: '#/pendaftar', label: 'Pendaftar', match: /^#\/pendaftar/ },
   { hash: '#/drawing', label: 'Drawing', match: /^#\/drawing/ },
-  { hash: '#/skor', label: 'Skor', match: /^#\/skor/ },
+  { hash: '#/skor', label: 'Fase Grup', match: /^#\/skor/ },
   { hash: '#/gugur', label: 'Babak Gugur', match: /^#\/gugur/ },
   { hash: '#/donasi', label: 'Donasi', match: /^#\/donasi/ },
   { hash: '#/media', label: 'Flyer & Piagam', match: /^#\/media/ },

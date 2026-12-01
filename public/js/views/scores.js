@@ -1,6 +1,6 @@
 // Menu Skor (admin/operator): input hasil cepat fase grup + klasemen
 import { api } from '../api.js';
-import { $, esc, toast, fmtDate, loading, standingsTable } from '../ui.js';
+import { toLocalInput, $, esc, toast, fmtDate, loading, standingsTable } from '../ui.js';
 import { openShare } from '../share.js';
 import { renderReportsPanel, pickAndRead } from './reports-admin.js';
 
@@ -13,7 +13,7 @@ export async function renderScores(app, ctx, tid) {
   if (!tid) {
     const pick = usable.find((t) => t.status === 'ongoing') || usable[0];
     if (pick) { location.replace('#/skor/' + pick.id); return; }
-    app.innerHTML = '<section class="page-head"><h1>Skor</h1></section><div class="empty card"><b>Belum ada turnamen berjalan</b><p class="muted">Mulai turnamen dan kunci drawing dulu.</p></div>';
+    app.innerHTML = '<section class="page-head"><h1>Fase Grup</h1></section><div class="empty card"><b>Belum ada turnamen berjalan</b><p class="muted">Mulai turnamen dan kunci drawing dulu.</p></div>';
     return;
   }
   const t = tournaments.find((x) => x.id === tid);
@@ -21,8 +21,14 @@ export async function renderScores(app, ctx, tid) {
   let filter = 'todo'; let gsel = 'all'; let q = '';
 
   app.innerHTML = `
-  <section class="page-head"><h1>Skor</h1>${d.draw_status === 'locked' || d.draw_status === 'ko' ? '<button type="button" class="btn sm ok" id="scShare">📲 Bagikan Grup ke WA</button>' : ''}</section>
+  <section class="page-head"><h1>Fase Grup</h1>${d.draw_status === 'locked' || d.draw_status === 'ko' ? '<button type="button" class="btn sm ok" id="scShare">📲 Bagikan Grup ke WA</button>' : ''}</section>
   <div class="field"><label for="scT">Turnamen</label><select id="scT">${usable.map((x) => `<option value="${x.id}"${x.id === tid ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+  ${ctx.isAdmin && t && t.format !== 'knockout' ? `<form class="card dl-card" id="gdlForm">
+    <div class="row-inline"><label for="gdl"><b>⏳ Batas waktu fase grup</b></label>
+      <input id="gdl" type="datetime-local" value="${toLocalInput((t.online || {}).group_deadline)}">
+      <button class="btn sm" type="submit">Simpan</button></div>
+    <small class="muted">Berlaku untuk semua laga grup yang belum selesai; tampil di halaman publik &amp; pengingat WA.</small>
+  </form>` : ''}
   ${d.draw_status !== 'locked' && d.draw_status !== 'ko' ? '<div class="empty card"><b>Drawing belum dikunci</b><p class="muted">Kunci drawing di menu Drawing untuk membuat jadwal.</p></div>' : `
   <div class="sum-row">
     <div><b>${d.done}/${d.total}</b><span>Laga selesai</span></div>
@@ -48,6 +54,11 @@ export async function renderScores(app, ctx, tid) {
     ${d.qualification && d.qualification.best_needed ? `<p class="small muted">Tambahan ${d.qualification.best_needed} tim dari peringkat ${d.qualification.per_group + 1} terbaik (rata-rata poin per laga): ${d.qualification.best_candidates.map((c) => `${esc(c.name)} ${c.avg_pts}${c.qualified ? ' ✓' : ''}`).join(' · ')}</p>` : ''}
   </section>`}`;
   $('scT').onchange = () => { location.hash = '#/skor/' + $('scT').value; };
+  if ($('gdlForm')) $('gdlForm').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api(`/api/admin/tournaments/${tid}/group-deadline`, { method: 'PUT', body: { deadline: $('gdl').value } }); toast($('gdl').value ? 'Batas waktu fase grup disimpan.' : 'Batas waktu fase grup dihapus.'); renderScores(app, ctx, tid); }
+    catch (err) { toast(err.message, 5000); }
+  };
   if ($('scShare')) $('scShare').onclick = () => openShare(tid, { kind: 'klasemen', group: gsel !== 'all' ? (d.groups.find((g) => g.id === gsel) || {}).name : null });
   if (d.draw_status !== 'locked' && d.draw_status !== 'ko') return;
 

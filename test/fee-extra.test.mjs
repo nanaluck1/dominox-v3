@@ -105,3 +105,30 @@ test('syarat peserta: wajib centang pernyataan', async () => {
   r = await pub(`/api/public/tournaments/${tid}/registrants`);
   assert.equal(r.data.tournament.eligibility, 'Khusus member grup online PORDI Depok');
 });
+
+test('batas waktu fase grup & tiap babak diatur dari menu masing-masing', async () => {
+  const env = await makeEnv();
+  const admin = client(env); await admin.login('admin@x.com');
+  const tid = (await admin('/api/admin/tournaments', { method: 'POST', body: { name: 'DL', per_group: 2, ko_size: 4 } })).data.tournament.id;
+  await admin(`/api/admin/tournaments/${tid}/status`, { method: 'POST', body: { status: 'registration' } });
+  const pub = client(env);
+  for (let i = 0; i < 8; i++) await pub(`/api/public/tournaments/${tid}/register`, { method: 'POST', body: { nickname: 'P' + i, account_name: 'p' + i, domicile: 'x' } });
+  await admin(`/api/admin/tournaments/${tid}/status`, { method: 'POST', body: { status: 'ongoing' } });
+  for (const a of ['pair', 'groups', 'lock']) await admin(`/api/admin/tournaments/${tid}/drawing/${a}`, { method: 'POST', body: { count: 2 } });
+  let r = await admin(`/api/admin/tournaments/${tid}/group-deadline`, { method: 'PUT', body: { deadline: '2026-12-05T22:00' } });
+  assert.equal(r.status, 200);
+  const g = (await admin(`/api/admin/tournaments/${tid}/matches`)).data;
+  assert.ok(g.groups[0].matches.every((m) => m.deadline === r.data.deadline), 'laga grup ikut berubah');
+  // form turnamen tidak menghapus batas waktu
+  await admin(`/api/admin/tournaments/${tid}`, { method: 'PUT', body: { name: 'DL2', per_group: 2, ko_size: 4 } });
+  r = await admin(`/api/admin/tournaments/${tid}/knockout`);
+  assert.equal(r.data.bracket_size, 4);
+  r = await admin(`/api/admin/tournaments/${tid}/ko-deadlines`, { method: 'PUT', body: { by_teams: { 4: '2026-12-08T22:00', 2: '2026-12-10T22:00' } } });
+  assert.equal(r.status, 200);
+  for (const m of g.groups.flatMap((x) => x.matches)) await admin(`/api/admin/matches/${m.id}/result`, { method: 'POST', body: { type: 'score', score_a: 7, score_b: 1 } });
+  const ko = (await admin(`/api/admin/tournaments/${tid}/knockout`)).data;
+  assert.ok(ko.exists); assert.equal(ko.rounds[0].name, 'Semifinal');
+  assert.match(ko.rounds[0].deadline, /2026-12-08T15:00/); assert.match(ko.rounds[1].deadline, /2026-12-10T15:00/);
+  const t = (await admin(`/api/admin/tournaments/${tid}`)).data.tournament;
+  assert.ok(t.online.group_deadline, 'batas waktu grup tetap ada setelah ubah turnamen');
+});

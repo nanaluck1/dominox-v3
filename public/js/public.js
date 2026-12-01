@@ -189,7 +189,6 @@ async function renderKnockoutPublic(tid, tname = null) {
   $('ko').innerHTML = `
   ${ko.complete ? `<section class="card"><h2 class="h2">🏆 Juara</h2>${podiumHtml(ko)}</section>` : ''}
   <section class="card"><div class="page-head"><h2 class="h2">Babak Gugur <small class="muted">${ko.done}/${ko.total} laga</small></h2></div>
-    <div class="seg" role="tablist"><button type="button" class="chip on" data-bv="img">🖼️ Bracket</button><button type="button" class="chip" data-bv="list">📋 Daftar</button></div>
     <div id="koImg" class="br-wrap"><p class="muted small">Menyiapkan gambar bracket…</p></div>
     <div id="koList" hidden>${bracketHtml(ko)}</div>
   </section>`;
@@ -200,10 +199,6 @@ async function renderKnockoutPublic(tid, tname = null) {
     $('koImg').innerHTML = `<img src="${src}" alt="Bagan babak gugur" style="width:${Math.round(cv.width / 2)}px"><p class="small muted">Geser ke samping untuk melihat seluruh bagan · ketuk gambar untuk memperbesar.</p>`;
     $('koImg').querySelector('img').onclick = () => { const w = window.open(); if (w) w.document.write(`<title>Bagan</title><body style="margin:0;background:#fffaf0"><img src="${src}" style="max-width:none">`); };
   }).catch(() => { $('koImg').hidden = true; $('koList').hidden = false; });
-  $('ko').querySelectorAll('[data-bv]').forEach((b) => { b.onclick = () => {
-    $('ko').querySelectorAll('[data-bv]').forEach((x) => x.classList.toggle('on', x === b));
-    $('koImg').hidden = b.dataset.bv !== 'img'; $('koList').hidden = b.dataset.bv !== 'list';
-  }; });
 }
 
 // ---------- Grup & jadwal fase grup ----------
