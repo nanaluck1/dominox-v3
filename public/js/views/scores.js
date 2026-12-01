@@ -24,10 +24,9 @@ export async function renderScores(app, ctx, tid) {
   <section class="page-head"><h1>Fase Grup</h1>${d.draw_status === 'locked' || d.draw_status === 'ko' ? '<button type="button" class="btn sm ok" id="scShare">📲 Bagikan Grup ke WA</button>' : ''}</section>
   <div class="field"><label for="scT">Turnamen</label><select id="scT">${usable.map((x) => `<option value="${x.id}"${x.id === tid ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
   ${ctx.isAdmin && t && t.format !== 'knockout' ? `<form class="card dl-card" id="gdlForm">
-    <div class="row-inline"><label for="gdl"><b>⏳ Batas waktu fase grup</b></label>
-      <input id="gdl" type="datetime-local" value="${toLocalInput((t.online || {}).group_deadline)}">
-      <button class="btn sm" type="submit">Simpan</button></div>
-    <small class="muted">Berlaku untuk semua laga grup yang belum selesai; tampil di halaman publik &amp; pengingat WA.</small>
+    <b class="dl-title">⏳ Batas waktu fase grup</b>
+    <div class="dl-row"><label for="gdl">Fase grup</label><input id="gdl" type="datetime-local" value="${toLocalInput((t.online || {}).group_deadline)}"></div>
+    <div class="dl-foot"><small class="muted">Berlaku untuk laga grup yang belum selesai. Tampil di halaman publik &amp; pengingat WA.</small><button class="btn sm" type="submit">Simpan</button></div>
   </form>` : ''}
   ${d.draw_status !== 'locked' && d.draw_status !== 'ko' ? '<div class="empty card"><b>Drawing belum dikunci</b><p class="muted">Kunci drawing di menu Drawing untuk membuat jadwal.</p></div>' : `
   <div class="sum-row">

@@ -23,6 +23,29 @@ function seriesLine(t) {
   return t.series_name ? `${esc(t.series_name)}${t.series_no ? ' · Seri #' + t.series_no : ''}` : '';
 }
 
+const FORMAT_PUB = { group_knockout: 'Fase Grup + Babak Gugur', knockout: 'Babak Gugur', league: 'Liga' };
+// Kepala turnamen (beranda & detail): judul, label, info babak berjalan, tombol kirim hasil
+function heroHtml(t, { link = false, mine = false } = {}) {
+  const title = link ? `<a href="#/t/${t.id}">${esc(t.name)}</a>` : esc(t.name);
+  return `
+  <section class="hero">
+    ${seriesLine(t) ? `<div class="hero-k">${seriesLine(t)}</div>` : ''}
+    <h1 class="hero-t">${title}</h1>
+    <div class="hero-chips"><span>${esc(FORMAT_PUB[t.format] || 'Turnamen')}</span>${badge(t)}<span>${t.main_count} pemain</span>${t.play_time ? `<span>⏰ ${esc(t.play_time)}</span>` : ''}</div>
+    <div id="stage"></div>
+    ${mine && t.status === 'ongoing' ? '<a class="cta-row" href="#" id="ctaReport"><span class="ic">📤</span><span><b>Kirim hasil tanding</b><small>Khusus peserta · unggah screenshot PERHITUNGAN</small></span><span class="go">›</span></a>' : ''}
+  </section>`;
+}
+// Bagian berjudul pita merah
+export function psec(title, meta, body, { id = '', fold = false, open = false } = {}) {
+  if (fold) return `<details class="psec"${id ? ` id="${id}"` : ''}${open ? ' open' : ''}><summary class="psec-h"><h2>${title}</h2><span>${meta || ''} ⌄</span></summary><div class="psec-b">${body}</div></details>`;
+  return `<section class="psec"${id ? ` id="${id}"` : ''}><div class="psec-h"><h2>${title}</h2>${meta ? `<span>${meta}</span>` : ''}</div><div class="psec-b">${body}</div></section>`;
+}
+function bindCta() {
+  const a = $('ctaReport'); if (!a) return;
+  a.onclick = (e) => { e.preventDefault(); const box = $('repBox') || $('mine'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+}
+
 // ---------- Beranda: daftar turnamen ----------
 async function renderHome() {
   loading(app);
@@ -38,11 +61,7 @@ async function renderHome() {
     const slots = t.reg_quota ? Math.max(0, t.reg_quota - t.main_count) : null;
     // Turnamen utama yang sedang berjalan/selesai: cukup judul + info babak & batas waktu; isi lengkap tampil di bawahnya
     if (feat && feat.id === t.id && t.status !== 'registration') {
-      return `
-    <article class="card t-card pub-card">
-      <div class="t-top"><div><div class="muted small">${seriesLine(t)}</div><h3><a href="#/t/${t.id}">${esc(t.name)}</a></h3></div>${badge(t)}</div>
-      <div id="stage"></div>
-    </article><div id="mine"></div><div id="ko"></div><div id="grp"></div><div id="don"></div>`;
+      return `${heroHtml(t, { link: true, mine: !!mine[t.id] })}<div id="ko"></div><div id="mine"></div><div id="grp"></div><div id="don"></div>`;
     }
     return `
     <article class="card t-card pub-card">
@@ -61,10 +80,11 @@ async function renderHome() {
       </div>
     </article>${feat && feat.id === t.id ? '<div id="ko"></div><div id="grp"></div><div id="don"></div>' : ''}`;
   }).join('');
+  bindCta();
   if (feat) {
     if (feat.status !== 'registration') {
       if (mine[feat.id]) renderMine(feat.id, mine[feat.id]);
-      renderKnockoutPublic(feat.id, feat.name); renderGroups(feat.id);
+      resetStage(); renderKnockoutPublic(feat.id, feat.name); renderGroups(feat.id, feat);
     }
     renderDonationSection(feat.id);
   }
@@ -77,31 +97,29 @@ async function renderTournament(tid) {
   const t = data.tournament;
   const mine = myRegs()[tid];
   app.innerHTML = `
-  <a class="back" href="#/">← Semua turnamen</a>
+  <a class="back" href="#/">← Beranda</a>
   ${t.status === 'registration' ? '<div class="flyer-pub" id="flyer"></div>' : ''}
-  <section class="card">
-    <div class="t-top"><div><div class="muted small">${seriesLine(t)}</div><h1 class="t-title">${esc(t.name)}</h1></div>${badge(t)}</div>
+  ${heroHtml(t, { mine: !!mine })}
+  <section class="card info-card">
     <dl class="t-meta">
-      <div><dt>Mulai</dt><dd>${esc(fmtDate(t.starts_at))}</dd></div>
-      ${t.play_time ? `<div><dt>Jam main</dt><dd>${esc(t.play_time)}</dd></div>` : ''}
-      ${t.group_deadline ? `<div><dt>Batas fase grup</dt><dd>${esc(fmtDate(t.group_deadline))}</dd></div>` : ''}
+      ${t.starts_at ? `<div><dt>Mulai</dt><dd>${esc(fmtDate(t.starts_at))}</dd></div>` : ''}
+      <div><dt>Peserta</dt><dd>${t.main_count}${t.reg_quota ? '/' + t.reg_quota : ''} pemain${t.reserve_count ? ` <small class="muted">+${t.reserve_count} cadangan</small>` : ''}</dd></div>
       <div><dt>Biaya daftar</dt><dd>${t.fee.on ? 'Minimal ' + esc(rupiah(t.fee.amount)) : 'Gratis'}</dd></div>
+      ${t.organizer_name ? `<div><dt>Penyelenggara</dt><dd>${esc(t.organizer_name)}</dd></div>` : ''}
     </dl>
     ${t.description ? `<p class="pre">${esc(t.description)}</p>` : ''}
     ${rulesList(t).length ? `<details class="fold"><summary>📋 Aturan main</summary><ul class="rules">${rulesList(t).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     ${t.reg_open && !mine ? `<div class="t-actions"><a class="btn block" href="#/t/${tid}/daftar">${t.reg_quota && t.main_count >= t.reg_quota ? 'Daftar Cadangan' : 'Daftar Sekarang'}</a></div>` : ''}
-    <div id="stage"></div>
   </section>
   <div id="ko"></div>
   <div id="mine"></div>
   <div id="grp"></div>
   <div id="don"></div>
-  <section class="card">
-    <div class="page-head"><h2 class="h2">Pemain utama <small class="muted">${data.main.length}${t.reg_quota ? '/' + t.reg_quota : ''}</small></h2></div>
-    <input id="pq" type="search" placeholder="Cari nama atau akun HGI…" autocomplete="off" class="search">
-    <div id="plist"></div>
-  </section>
-  ${t.series_id ? `<details class="card fold top" id="ju"><summary class="h2">🏅 Klasemen Juara Umum</summary><div id="juBody"><p class="muted">Memuat…</p></div></details>` : ''}`;
+  ${psec('👥 Peserta', `${data.main.length}${t.reg_quota ? '/' + t.reg_quota : ''} pemain${data.reserve.length ? ' · ' + data.reserve.length + ' cadangan' : ''}`, `
+    <input id="pq" type="search" placeholder="Cari nama, akun HGI, klub…" autocomplete="off" class="search">
+    <div id="plist"></div>`, { fold: t.status !== 'registration', open: t.status === 'registration' })}
+  ${t.series_id ? psec('🏅 Klasemen Juara Umum', esc(t.series_name || ''), '<div id="juBody"><p class="muted">Memuat…</p></div>', { id: 'ju', fold: true }) : ''}`;
+  bindCta();
   if (t.series_id) $('ju').addEventListener('toggle', () => { if ($('ju').open && !$('ju').dataset.done) { $('ju').dataset.done = 1; renderSeriesBody(t.series_id, $('juBody')); } });
   const drawList = () => {
     const q = $('pq').value.trim().toLowerCase();
@@ -117,28 +135,42 @@ async function renderTournament(tid) {
   if (mine) renderMine(tid, mine);
   if ($('flyer')) renderFlyer(t);
   renderDonationSection(tid);
-  renderGroups(tid);
-  renderKnockoutPublic(tid);
+  resetStage();
+  renderGroups(tid, t);
+  renderKnockoutPublic(tid, t.name);
 }
 
-// Info babak yang sedang berjalan + batas waktunya (berganti otomatis saat babak berikutnya mulai)
+// Info babak yang sedang berjalan + batas waktunya.
+// Data grup & babak gugur dimuat terpisah; babak gugur selalu diutamakan agar info tidak tertukar.
 let stageTimer = null;
-function setStage(st) {
+const STEP_SHORT = { 'Fase Grup': 'Grup', 'Perempat final': '8 Besar', '16 besar': '16 Besar', '32 besar': '32 Besar', Semifinal: 'Semifinal', 'Final & Juara 3': 'Final' };
+const stageSrc = { ko: null, grp: null, steps: null };
+function resetStage() { stageSrc.ko = null; stageSrc.grp = null; stageSrc.steps = null; stageSrc.hadGroups = false; clearInterval(stageTimer); }
+function setStage(st, from = 'grp') {
+  stageSrc[from] = st;
   const el = $('stage'); if (!el) return;
+  const cur = stageSrc.ko || stageSrc.grp; if (!cur) return;
   const draw = () => {
-    let left = '';
-    if (st.deadline) {
-      const ms = new Date(st.deadline) - Date.now();
-      if (ms <= 0) left = '<span class="late">Batas waktu sudah lewat</span>';
-      else { const h = Math.floor(ms / 3600e3); const d = Math.floor(h / 24); left = `sisa <b>${d ? d + ' hari ' : ''}${h % 24} jam${d ? '' : ' ' + Math.floor((ms % 3600e3) / 60e3) + ' menit'}</b>`; }
+    let left = '', late = false;
+    if (cur.deadline) {
+      const ms = new Date(cur.deadline) - Date.now();
+      if (ms <= 0) { late = true; left = 'Batas waktu sudah lewat'; }
+      else { const h = Math.floor(ms / 3600e3); const d = Math.floor(h / 24); left = `Sisa ${d ? d + ' hari ' : ''}${h % 24} jam${d ? '' : ' ' + Math.floor((ms % 3600e3) / 60e3) + ' menit'}`; }
     }
-    el.innerHTML = `<div class="stage">
-      <div class="st-row"><span>⏳ Sedang berjalan</span><b>${esc(st.label)}</b>${st.total ? `<span class="st-n">${st.done}/${st.total} laga</span>` : ''}</div>
-      ${st.deadline ? `<div class="st-row"><span>📅 Batas waktu</span><b>${esc(fmtDate(st.deadline))}</b></div><div class="st-left">${left}</div>` : st.sub ? `<div class="st-left">${esc(st.sub)}</div>` : ''}
+    const pct = cur.total ? Math.round((cur.done / cur.total) * 100) : 0;
+    const steps = stageSrc.steps || [];
+    el.innerHTML = `<div class="stage${cur.final ? ' done' : ''}">
+      ${steps.length > 1 ? `<ol class="st-steps">${steps.map((x) => `<li class="${x.state}">${esc(STEP_SHORT[x.name] || x.name)}</li>`).join('')}</ol>` : ''}
+      <div class="st-head"><small>${cur.final ? 'Status' : 'Babak sekarang'}</small><b>${esc(cur.label)}</b></div>
+      ${cur.total ? `<div class="st-bar"><i style="width:${pct}%"></i></div><div class="st-n">${cur.done} dari ${cur.total} laga selesai</div>` : ''}
+      ${cur.final ? (cur.sub ? `<div class="st-sub">${esc(cur.sub)}</div>` : '') : `<div class="st-dl${late ? ' late' : ''}${cur.deadline ? '' : ' none'}">
+        <span>📅 Batas waktu</span><b>${cur.deadline ? esc(fmtDate(cur.deadline)) : 'Belum ditentukan panitia'}</b>${cur.deadline ? `<em>${left}</em>` : ''}</div>
+        ${cur.sub ? `<div class="st-sub">${esc(cur.sub)}</div>` : ''}`}
     </div>`;
   };
   draw();
-  clearInterval(stageTimer); if (st.deadline) stageTimer = setInterval(() => { if (document.body.contains(el)) draw(); else clearInterval(stageTimer); }, 60000);
+  const now = el.querySelector('.st-steps .now'); if (now) now.parentNode.scrollLeft = now.offsetLeft - 40;
+  clearInterval(stageTimer); if (cur.deadline) stageTimer = setInterval(() => { if (document.body.contains(el)) draw(); else clearInterval(stageTimer); }, 60000);
 }
 
 // Flyer: unggahan panitia, atau flyer otomatis digambar di HP (tidak memakai server)
@@ -179,43 +211,47 @@ async function renderKnockoutPublic(tid, tname = null) {
   let ko;
   try { ko = await api(`/api/public/tournaments/${tid}/knockout`); } catch { return; }
   if (!ko.exists) return;
-  const cur = ko.rounds.find((r) => r.matches.some((m) => m.status === 'ready' || m.status === 'waiting'));
-  if (ko.complete) setStage({ label: '🏆 Turnamen selesai', sub: 'Lihat juara & bagan di bawah.' });
+  const open = (m) => m && (m.status === 'ready' || m.status === 'waiting');
+  const lastR = ko.rounds[ko.rounds.length - 1];
+  // Babak berjalan = babak paling awal yang masih punya laga belum selesai (laga Juara 3 dihitung bersama Final)
+  const cur = ko.rounds.find((r) => r.matches.some(open) || (r === lastR && open(ko.third)));
+  const rname = (r) => (r === lastR && ko.third ? 'Final & Juara 3' : r.name);
+  stageSrc.steps = [...(stageSrc.hadGroups ? [{ name: 'Fase Grup', state: 'past' }] : []),
+    ...ko.rounds.map((r) => ({ name: rname(r), state: ko.complete || (cur && r.round < cur.round) ? 'past' : r === cur ? 'now' : 'next' }))];
+  if (ko.complete) setStage({ final: true, label: '🏆 Turnamen selesai', sub: 'Selamat kepada para juara!' }, 'ko');
   else if (cur) {
-    const last = cur === ko.rounds[ko.rounds.length - 1];
-    const ms = last && ko.third ? [...cur.matches, ko.third] : cur.matches;
-    setStage({ label: last && ko.third ? 'Final & perebutan Juara 3' : cur.name, done: ms.filter((m) => !['ready', 'waiting'].includes(m.status)).length, total: ms.length, deadline: cur.deadline });
+    const ms = cur === lastR && ko.third ? [...cur.matches, ko.third] : cur.matches;
+    const dl = cur.deadline || (cur === lastR && ko.third && ko.third.deadline) || ms.map((m) => m.deadline).find(Boolean) || null;
+    setStage({ label: cur === lastR && ko.third ? 'Final & perebutan Juara 3' : cur.name, done: ms.filter((m) => !open(m)).length, total: ms.length, deadline: dl }, 'ko');
   }
   $('ko').innerHTML = `
-  ${ko.complete ? `<section class="card"><h2 class="h2">🏆 Juara</h2>${podiumHtml(ko)}</section>` : ''}
-  <section class="card"><div class="page-head"><h2 class="h2">Babak Gugur <small class="muted">${ko.done}/${ko.total} laga</small></h2></div>
-    <div id="koImg" class="br-wrap"><p class="muted small">Menyiapkan gambar bracket…</p></div>
-    <div id="koList" hidden>${bracketHtml(ko)}</div>
-  </section>`;
+  ${ko.complete ? psec('🏆 Juara', '', podiumHtml(ko)) : ''}
+  ${psec('🏆 Babak Gugur', `${ko.done}/${ko.total} laga`, `<div id="koImg" class="br-wrap"><p class="muted small">Menyiapkan bagan…</p></div><div id="koList" hidden>${bracketHtml(ko)}</div>`)}`;
   const t = { name: tname || (document.querySelector('.t-title') || {}).textContent || 'Babak Gugur' };
   import('./share-image.js').then(async ({ renderBracket }) => {
     const cv = await renderBracket(t, ko);
     const src = cv.toDataURL('image/png');
-    $('koImg').innerHTML = `<img src="${src}" alt="Bagan babak gugur" style="width:${Math.round(cv.width / 2)}px"><p class="small muted">Geser ke samping untuk melihat seluruh bagan · ketuk gambar untuk memperbesar.</p>`;
+    $('koImg').innerHTML = `<img src="${src}" alt="Bagan babak gugur"><p class="cap">Ketuk bagan untuk memperbesar</p>`;
     $('koImg').querySelector('img').onclick = () => { const w = window.open(); if (w) w.document.write(`<title>Bagan</title><body style="margin:0;background:#fffaf0"><img src="${src}" style="max-width:none">`); };
   }).catch(() => { $('koImg').hidden = true; $('koList').hidden = false; });
 }
 
 // ---------- Grup & jadwal fase grup ----------
-async function renderGroups(tid) {
+async function renderGroups(tid, t = null) {
   let d;
   try { d = await api(`/api/public/tournaments/${tid}/groups`); } catch { return; }
   if (!d.ready || !d.groups.length) return;
   const box = $('grp');
   const fold = d.ko_started;
+  stageSrc.hadGroups = true;
+  if (stageSrc.ko && stageSrc.steps && stageSrc.steps[0].name !== 'Fase Grup') { stageSrc.steps.unshift({ name: 'Fase Grup', state: 'past' }); setStage(stageSrc.ko, 'ko'); }
   if (!fold) {
-    const dl = d.groups.flatMap((g) => g.matches).map((m) => m.deadline).find(Boolean);
-    setStage(d.complete ? { label: 'Fase grup selesai', sub: 'Bagan babak gugur segera dibuat panitia.' } : { label: 'Fase grup', done: d.done, total: d.total, deadline: dl });
+    const dl = d.groups.flatMap((g) => g.matches).filter((m) => !['finished', 'walkover', 'double_wo'].includes(m.status)).map((m) => m.deadline).find(Boolean)
+      || (t && t.group_deadline) || null;
+    if (!stageSrc.steps) stageSrc.steps = [{ name: 'Fase Grup', state: 'now' }, { name: 'Babak Gugur', state: 'next' }];
+    setStage(d.complete ? { label: 'Fase grup selesai', done: d.done, total: d.total, sub: 'Menunggu panitia membuat bagan babak gugur.' } : { label: 'Fase Grup', done: d.done, total: d.total, deadline: dl }, 'grp');
   }
-  box.innerHTML = `
-  <section class="card">
-    ${fold ? '<details class="fold top"><summary class="h2">Fase Grup <small class="muted">(klik untuk lihat)</small></summary>' : ''}
-    <h2 class="h2"${fold ? ' hidden' : ''}>Fase Grup <small class="muted">${d.groups.length} grup · ${d.done}/${d.total} laga</small></h2>
+  box.innerHTML = psec('📋 Klasemen Grup', `${d.groups.length} grup · ${d.done}/${d.total} laga`, `
     ${d.complete ? `<p class="ok-text small"><b>Fase grup selesai.</b> ✓ = lolos ke babak gugur.</p>` : ''}
     <div class="groups pub">${d.groups.map((g) => {
       const name = Object.fromEntries(g.pairs.map((p) => [p.id, p.name]));
@@ -233,9 +269,7 @@ async function renderGroups(tid) {
           ${g.matches[0] && g.matches[0].deadline ? `<p class="small muted">Batas waktu fase grup: <b>${esc(fmtDate(g.matches[0].deadline))}</b></p>` : ''}
         </details>
       </div>`;
-    }).join('')}</div>
-    ${fold ? '</details>' : ''}
-  </section>`;
+    }).join('')}</div>`, { fold, open: !fold });
 }
 
 // ---------- Donasi hadiah ----------
@@ -245,15 +279,13 @@ async function renderDonationSection(tid) {
   try { d = await api(`/api/public/tournaments/${tid}/donations`); } catch { return; }
   if (!d.settings.open && !d.confirmed.length && !d.pending.length) return;
   const li = (x, i) => `<li><span class="no">${i + 1}</span><span class="nm"><b>${esc(x.name)}</b>${x.from_fee ? '<small>lewat biaya daftar</small>' : ''}</span>${x.amount != null ? `<span class="amt">${esc(rupiah(x.amount))}</span>` : ''}</li>`;
-  box.innerHTML = `
-  <section class="card">
-    <div class="page-head"><h2 class="h2">Donasi Hadiah</h2>${d.settings.open ? `<a class="btn sm" href="#/t/${tid}/donasi">💝 Donasi</a>` : '<span class="status st-draft">Donasi ditutup</span>'}</div>
+  box.innerHTML = psec('💝 Hadiah &amp; Donatur', esc(rupiah(d.totals.confirmed)), `
+    ${d.settings.open ? `<a class="btn block ok" href="#/t/${tid}/donasi">💝 Ikut donasi hadiah</a>` : ''}
     ${prizeTable(d.prize)}
     <p class="small muted">Hadiah menyesuaikan donasi yang terkumpul dan sudah diverifikasi panitia.</p>
     <details class="fold"${d.confirmed.length <= 10 ? ' open' : ''}><summary>Donatur terverifikasi <small class="muted">${d.totals.confirmed_count} · ${esc(rupiah(d.totals.confirmed))}</small></summary>
       ${d.confirmed.length ? `<ol class="plist">${d.confirmed.map(li).join('')}</ol>` : '<p class="muted small">Belum ada.</p>'}</details>
-    ${d.pending.length ? `<details class="fold"><summary>Menunggu verifikasi <small class="muted">${d.totals.pending_count}${d.settings.show_amounts ? ' · ' + esc(rupiah(d.totals.pending)) : ''}</small></summary><ol class="plist">${d.pending.map(li).join('')}</ol></details>` : ''}
-  </section>`;
+    ${d.pending.length ? `<details class="fold"><summary>Menunggu verifikasi <small class="muted">${d.totals.pending_count}${d.settings.show_amounts ? ' · ' + esc(rupiah(d.totals.pending)) : ''}</small></summary><ol class="plist">${d.pending.map(li).join('')}</ol></details>` : ''}`);
 }
 
 async function renderDonate(tid) {

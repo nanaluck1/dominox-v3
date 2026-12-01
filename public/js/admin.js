@@ -132,8 +132,8 @@ async function renderHome() {
       <a class="tile link-tile" href="#/seri"><b>Seri &amp; Juara Umum</b><span class="muted">Klasemen &amp; aturan poin</span></a>
       <a class="tile link-tile" href="#/pendaftar"><b>Pendaftar</b><span class="muted">Verifikasi bayar &amp; cadangan</span></a>
       <a class="tile link-tile" href="#/drawing"><b>Drawing</b><span class="muted">Acak pasangan &amp; grup</span></a>
-      <a class="tile link-tile" href="#/skor"><b>Skor &amp; Klasemen</b><span class="muted">Input hasil cepat, WO</span></a>
-      <a class="tile link-tile" href="#/gugur"><b>Babak Gugur</b><span class="muted">Bagan, skor, juara</span></a>
+      <a class="tile link-tile" href="#/skor"><b>Fase Grup</b><span class="muted">Skor, klasemen &amp; batas waktu</span></a>
+      <a class="tile link-tile" href="#/gugur"><b>Babak Gugur</b><span class="muted">Bagan, skor, batas waktu &amp; juara</span></a>
       <a class="tile link-tile" href="#/media"><b>Flyer &amp; Piagam</b><span class="muted">Flyer otomatis, piagam juara</span></a>
       <a class="tile link-tile" href="#/laporan"><b>Laporan</b><span class="muted">Cetak/PDF, Excel, ringkasan WA</span></a>
       ${ctx().isAdmin ? '<a class="tile link-tile" href="#/akun"><b>Akun Panitia</b><span class="muted">Tambah operator, reset password</span></a>' : ''}

@@ -248,8 +248,8 @@ export async function handleKnockout(request, env, path) {
     const ko = await withPrize(db, t, await loadKnockout(db, t));
     const chk = ko.exists ? { ok: false } : await knockoutEntries(db, t);
     return json({ ok: true, ...ko, can_generate: !!chk.ok, reason: chk.reason || null, teams: chk.entries ? chk.entries.length : null,
-      bracket_size: chk.entries ? nextPow2(chk.entries.length) : (t.ko_size ? nextPow2(t.ko_size) : null),
-      deadlines_by_teams: parseJson(t.online_json).ko_deadlines_by_teams || {},
+      bracket_size: ko.exists ? ko.size : chk.entries ? nextPow2(chk.entries.length) : (t.ko_size ? nextPow2(t.ko_size) : null),
+      deadlines_by_teams: ko.exists ? Object.fromEntries(ko.rounds.map((r) => [ko.size / 2 ** (r.round - 1), r.deadline])) : parseJson(t.online_json).ko_deadlines_by_teams || {},
       deadlines: ko.exists ? Object.fromEntries(ko.rounds.map((r) => [r.round, r.deadline])) : parseJson(t.online_json).ko_deadlines || {}, status: t.status });
   }
   if (m[2] === 'knockout' && request.method === 'POST') {
@@ -293,7 +293,18 @@ export async function handleKnockout(request, env, path) {
         const iso = dateTime(v, { label: `Batas waktu babak ${k} tim` }); if (iso) bt[k] = iso;
       }
       const on = parseJson(t.online_json); on.ko_deadlines_by_teams = bt;
-      await db.prepare('UPDATE tournaments SET online_json = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(on), nowIso(), t.id).run();
+      const stmts = [];
+      // Bagan sudah ada → langsung pasang ke laga yang belum selesai (babak r = size / 2^(r-1) tim)
+      const r1 = await db.prepare("SELECT COUNT(*) AS n FROM matches WHERE tournament_id = ? AND stage = 'ko' AND round_no = 1").bind(t.id).first();
+      if (r1 && r1.n) {
+        const size = r1.n * 2; const R = Math.log2(size); on.ko_deadlines = {};
+        for (let r = 1; r <= R; r++) {
+          const v = bt[String(size / 2 ** (r - 1))] || null; if (v) on.ko_deadlines[r] = v;
+          stmts.push(db.prepare(`UPDATE matches SET deadline = ? WHERE tournament_id = ? AND ${KO} AND round_no = ? AND status IN ('waiting','ready')`).bind(v, t.id, r));
+        }
+      }
+      stmts.unshift(db.prepare('UPDATE tournaments SET online_json = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(on), nowIso(), t.id));
+      await db.batch(stmts);
       await audit(db, { user_id: user.id, tournament_id: t.id, action: 'knockout.deadlines', entity: 'tournament', entity_id: t.id, data: { by_teams: bt } });
       return json({ ok: true, by_teams: bt });
     }
