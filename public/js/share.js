@@ -2,12 +2,12 @@
 import { api } from './api.js';
 import { esc, toast } from './ui.js';
 import * as T from './share-text.js';
-import { renderCard, canvasToFile } from './share-image.js';
+import { renderCard, canvasToFile, renderBracket } from './share-image.js';
 
 const DONE = ['finished', 'walkover', 'double_wo'];
 const KINDS = {
   info: 'Info & link pendaftaran', klasemen: 'Klasemen grup', jadwal: 'Jadwal & hasil grup', pengingat: 'Pengingat batas waktu',
-  bagan: 'Bagan babak gugur', juara: 'Juara & hadiah', donasi: 'Rekap donasi & hadiah', peserta: 'Daftar peserta', drawing: 'Hasil drawing (pasangan & grup)',
+  bagan: 'Bagan babak gugur (gambar bracket)', bagan_list: 'Bagan babak gugur (daftar)', juara: 'Juara & hadiah', donasi: 'Rekap donasi & hadiah', peserta: 'Daftar peserta', drawing: 'Hasil drawing (pasangan & grup)',
 };
 
 async function loadData(tid) {
@@ -37,7 +37,7 @@ function available(d) {
   if (d.ds) k.push('drawing');
   if (d.gs) k.push('klasemen', 'jadwal');
   if (reminders(d).length) k.push('pengingat');
-  if (d.ko) k.push('bagan');
+  if (d.ko) k.push('bagan', 'bagan_list');
   if (d.ko && d.ko.complete) k.push('juara');
   if (d.don) k.push('donasi');
   return k;
@@ -87,7 +87,8 @@ function build(d, kind, opt) {
         }) }];
       }).concat((() => { const dl = groups[0] && groups[0].matches[0] && groups[0].matches[0].deadline; return dl ? [{ type: 'text', text: `Batas waktu fase grup: ${T.tgl(dl)}`, bold: true, size: 24 }] : []; })()) },
     };
-    case 'bagan': {
+    case 'bagan': return { text: T.bracketText(t, d.ko), canvas: () => renderBracket(t, d.ko) };
+    case 'bagan_list': {
       const it = (m) => ({ a: m.a ? m.a.name : '—', b: m.b ? m.b.name : '—', winner: m.winner, note: m.note && !m.note.startsWith('Bye') ? m.note : null,
         score: m.note && m.note.startsWith('Bye') ? 'bye' : DONE.includes(m.status) ? (m.status === 'double_wo' ? 'WO' : m.score_a != null ? `${m.score_a}–${m.score_b}` : 'WO') : null });
       return {
@@ -191,7 +192,7 @@ async function wire(dlg, out, name) {
   dlg.querySelector('[data-text]').onclick = () => {
     window.open('https://wa.me/?text=' + encodeURIComponent(out.text), '_blank', 'noopener');
   };
-  const cv = await renderCard(out.card);
+  const cv = out.canvas ? await out.canvas() : await renderCard(out.card);
   const img = new Image(); img.alt = 'Pratinjau gambar'; img.src = cv.toDataURL('image/png');
   const box = dlg.querySelector('.sh-img'); box.textContent = ''; box.appendChild(img);
   dlg.querySelector('[data-img]').onclick = async () => {

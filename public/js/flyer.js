@@ -65,8 +65,15 @@ export async function makeFlyer(t, link) {
   let badge = t.series_no ? '#' + t.series_no : mm ? mm[2].replace(/^seri\s*/i, '').replace(/\s+/g, '') : '';
   if (badge && badge[0] !== '#') badge = '#' + badge;
   c.fillStyle = '#f6d77a'; c.font = `800 30px ${FONT}`; c.fillText('TURNAMEN DOMINO ONLINE', 70, 240);
-  let fs = fitFont(c, big, '900', 128, 64, 640); let lines = [big];
-  if (fs <= 72 && big.includes(' ')) { const mid = big.lastIndexOf(' ', Math.ceil(big.length / 2)); if (mid > 0) { lines = [big.slice(0, mid), big.slice(mid + 1)]; fs = Math.min(fitFont(c, lines[0], '900', 110, 56, 640), fitFont(c, lines[1], '900', 110, 56, 640)); } }
+  // Judul besar: maks 3 baris selebar 640px (tidak menabrak gambar domino)
+  const wrapTitle = (size) => {
+    c.font = `900 ${size}px ${FONT}`; const out = []; let line = '';
+    for (const w of big.split(/\s+/)) { const tt = line ? line + ' ' + w : w; if (c.measureText(tt).width > 640 && line) { out.push(line); line = w; } else line = tt; }
+    if (line) out.push(line);
+    return out;
+  };
+  let fs = 128; let lines = wrapTitle(fs);
+  while (fs > 36 && (lines.length > (fs > 80 ? 1 : 3) || lines.some((l) => { c.font = `900 ${fs}px ${FONT}`; return c.measureText(l).width > 640; }))) { fs -= 4; lines = wrapTitle(fs); }
   let y = 250 + fs * 0.95; let last = y;
   for (const l of lines) { c.font = `900 ${fs}px ${FONT}`; c.fillStyle = 'rgba(0,0,0,.25)'; c.fillText(l, 70, y + 6); c.fillStyle = '#fff'; c.fillText(l, 70, y); last = y; y += fs * 0.98; }
   y = last + 30;
@@ -89,32 +96,38 @@ export async function makeFlyer(t, link) {
   // Kotak info
   const boxes = [['📅 TANGGAL', fdate(t.starts_at)], ['⏰ JAM MAIN', t.play_time || ftime(t.starts_at)], ['🎮 MAIN', 'Online · HGI'], ['💳 BIAYA DAFTAR', t.fee && t.fee.on ? 'Mulai ' + rp(t.fee.amount) : 'Gratis']];
   boxes.forEach(([k, v], i) => {
-    const bx = 70 + (i % 2) * 480; const by = y + Math.floor(i / 2) * 124;
-    rr(c, bx, by, 460, 106, 22); c.fillStyle = 'rgba(255,250,240,.1)'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(246,215,122,.55)'; c.stroke();
-    c.fillStyle = '#f6d77a'; c.font = `700 20px ${FONT}`; c.fillText(k, bx + 24, by + 38);
-    c.fillStyle = '#fff'; c.font = `800 ${fitFont(c, v, '800', 34, 20, 415)}px ${FONT}`; c.fillText(v, bx + 24, by + 82);
+    const bx = 70 + (i % 2) * 480; const by = y + Math.floor(i / 2) * 112;
+    rr(c, bx, by, 460, 98, 22); c.fillStyle = 'rgba(255,250,240,.1)'; c.fill(); c.lineWidth = 2; c.strokeStyle = 'rgba(246,215,122,.55)'; c.stroke();
+    c.fillStyle = '#f6d77a'; c.font = `700 20px ${FONT}`; c.fillText(k, bx + 24, by + 36);
+    c.fillStyle = '#fff'; c.font = `800 ${fitFont(c, v, '800', 34, 20, 415)}px ${FONT}`; c.fillText(v, bx + 24, by + 78);
   });
-  y += 262;
+  y += 238;
 
-  // Cara ikut + QR
-  const ph = 236; let host = ''; try { host = new URL(link).host; } catch { /* abaikan */ }
+  // Cara ikut + QR (alamat web di bawah garis, tidak menimpa langkah)
+  const ph = 268; let host = ''; try { host = new URL(link).host; } catch { /* abaikan */ }
   rr(c, 70, y, W - 140, ph, 26); c.fillStyle = '#fffaf0'; c.fill(); c.fillStyle = '#d5a323'; rr(c, 70, y + ph - 8, W - 140, 8, 4); c.fill();
   c.fillStyle = '#781720'; c.font = `800 26px ${FONT}`; c.fillText('CARA IKUT', 98, y + 46);
-  const steps = [['Scan QR', ' / buka web, tekan DAFTAR'], ['Daftar perorangan', ' — pasangan diacak'], ['Siapa cepat', ' dia dapat']];
+  const elig = String(t.eligibility || '').trim();
+  const steps = [['Scan QR', ' / buka web, tekan DAFTAR'], ['Daftar perorangan', ' — pasangan diacak'], elig ? [elig, ''] : ['Siapa cepat', ' dia dapat']];
+  const textW = W - 70 - 28 - 176 - 30 - 156; // sampai sebelum QR
   steps.forEach(([a, b], i) => {
-    const sy = y + 92 + i * 50;
-    c.fillStyle = '#781720'; c.beginPath(); c.arc(121, sy - 9, 21, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#fff'; c.font = `900 22px ${FONT}`; c.textAlign = 'center'; c.fillText(String(i + 1), 121, sy - 1); c.textAlign = 'left';
-    c.font = `800 25px ${FONT}`; c.fillStyle = '#781720'; c.fillText(a, 156, sy); const aw = c.measureText(a).width;
-    c.font = `25px ${FONT}`; c.fillStyle = '#2b1d1a'; let rest = b; while (c.measureText(rest).width > 600 - aw && rest.length > 3) rest = rest.slice(0, -2); c.fillText(rest, 156 + aw, sy);
+    const sy = y + 88 + i * 46;
+    c.fillStyle = '#781720'; c.beginPath(); c.arc(121, sy - 9, 20, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff'; c.font = `900 21px ${FONT}`; c.textAlign = 'center'; c.fillText(String(i + 1), 121, sy - 1); c.textAlign = 'left';
+    const fa = fitFont(c, a, '800', 24, 16, textW); c.font = `800 ${fa}px ${FONT}`; c.fillStyle = '#781720'; c.fillText(a, 156, sy); const aw = c.measureText(a).width;
+    if (b) { c.font = `${fa}px ${FONT}`; c.fillStyle = '#2b1d1a'; let rest = b; while (c.measureText(rest).width > textW - aw && rest.length > 3) rest = rest.slice(0, -2); c.fillText(rest, 156 + aw, sy); }
   });
-  if (host && !/^(localhost|127\.)/.test(host)) { c.font = `900 ${fitFont(c, '🌐 ' + host, '900', 28, 18, 600)}px ${FONT}`; c.fillStyle = '#8b1016'; c.fillText('🌐 ' + host, 100, y + ph - 30); }
-  if (link) { drawQr(c, link, W - 70 - 28 - 176, y + 24, 176); c.fillStyle = '#781720'; c.font = `800 16px ${FONT}`; c.textAlign = 'center'; c.fillText('SCAN UNTUK DAFTAR', W - 70 - 28 - 88, y + ph - 22); c.textAlign = 'left'; }
+  if (host && !/^(localhost|127\.)/.test(host)) {
+    c.strokeStyle = 'rgba(120,23,32,.18)'; c.lineWidth = 2; c.beginPath(); c.moveTo(98, y + 206); c.lineTo(98 + textW + 58, y + 206); c.stroke();
+    c.font = `700 ${fitFont(c, host, '700', 24, 16, textW + 20)}px ${FONT}`; c.fillStyle = '#5b4a44'; c.fillText('Web:', 98, y + 242);
+    const lw = c.measureText('Web: ').width; c.font = `800 ${fitFont(c, host, '800', 24, 16, textW + 40 - lw)}px ${FONT}`; c.fillStyle = '#8b1016'; c.fillText(host, 98 + lw, y + 242);
+  }
+  if (link) { drawQr(c, link, W - 70 - 28 - 176, y + 26, 176); c.fillStyle = '#781720'; c.font = `800 16px ${FONT}`; c.textAlign = 'center'; c.fillText('SCAN UNTUK DAFTAR', W - 70 - 28 - 88, y + 230); c.textAlign = 'left'; }
   y += ph + 22;
 
   // Hadiah & poin seri
-  const cards = [['🏆 Hadiah', 'Dari donasi peserta' + (t.fee && t.fee.on ? ' & biaya daftar' : '') + ' — rincian di halaman daftar'],
-    t.series_name ? ['🏅 Poin Seri', 'Kumpulkan poin, rebut Juara Umum musim'] : ['💝 Donasi', 'Bisa sekalian saat mengisi form pendaftaran']];
+  const cards = [['🏆 Hadiah', 'Dari donasi peserta' + (t.fee && t.fee.on ? ' & kelebihan biaya daftar' : '') + '. Rincian di web.'],
+    t.series_name ? ['🏅 Poin Seri', 'Kumpulkan poin, rebut Juara Umum musim ini'] : ['💝 Donasi', 'Bisa sekalian saat mendaftar di web']];
   cards.forEach(([k, v], i) => {
     const bx = 70 + i * 480; const bh = Math.max(110, H - 86 - 26 - y);
     rr(c, bx, y, 460, bh, 20); c.fillStyle = 'rgba(0,0,0,.25)'; c.fill(); c.setLineDash([8, 6]); c.lineWidth = 2; c.strokeStyle = 'rgba(246,215,122,.7)'; c.stroke(); c.setLineDash([]);

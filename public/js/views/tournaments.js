@@ -125,7 +125,7 @@ export async function renderTournamentForm(app, ctx, id) {
     api('/api/admin/series'),
     id ? api(`/api/admin/tournaments/${id}`) : Promise.resolve({ tournament: null }),
   ]);
-  const t = tRes.tournament || { format: 'group_knockout', group_mode: 'single', fee: { on: false, amount: 10000, hours: 6 }, online: { play_time: '20.00 WIB', gardu_on: false, report_required: true, room_rules: 'Penghitung kartu: MATI\nChat: MATI', gardu_id: '10000235', gardu_link: 'https://s.topinterface.net/data/sharePage.do?shareType=65&clubId=10000235&linkType=2' }, reg_quota: 64 };
+  const t = tRes.tournament || { format: 'group_knockout', group_mode: 'single', fee: { on: false, amount: 10000, hours: 6 }, online: { play_time: '20.00 WIB', eligibility: 'Khusus member grup online PORDI Depok', gardu_on: false, report_required: true, room_rules: 'Penghitung kartu: MATI\nChat: MATI', gardu_id: '10000235', gardu_link: 'https://s.topinterface.net/data/sharePage.do?shareType=65&clubId=10000235&linkType=2' }, reg_quota: 64 };
   const fee = t.fee || {}; const on = t.online || {};
   const sel = (v, opts) => Object.entries(opts).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
   const seriesOpts = '<option value="">— Tanpa seri —</option>' + series.map((s) => `<option value="${s.id}"${s.id === t.series_id ? ' selected' : ''}>${esc(s.name)}${s.season_name ? ' · ' + esc(s.season_name) : ''}</option>`).join('');
@@ -178,6 +178,7 @@ export async function renderTournamentForm(app, ctx, id) {
         <div class="field"><label for="f_gdl">Batas waktu fase grup (WIB)</label><input id="f_gdl" name="group_deadline" type="datetime-local" value="${toLocalInput(on.group_deadline)}"></div>
       </div>
       <label class="check"><input type="checkbox" name="auto_double_wo"${on.auto_double_wo ? ' checked' : ''}><span>Laga tanpa hasil sampai batas waktu otomatis <b>WO ganda</b></span></label>
+      <div class="field"><label for="f_elig">Syarat peserta</label><input id="f_elig" name="eligibility" maxlength="120" value="${esc(on.eligibility ?? '')}" placeholder="Khusus member grup online PORDI Depok"><small>Tampil di flyer &amp; form daftar; peserta wajib mencentang pernyataan. Kosongkan bila terbuka untuk umum.</small></div>
       <div class="field"><label for="f_rules">Aturan setting kamar HGI</label><textarea id="f_rules" name="room_rules" rows="3" maxlength="500">${esc(on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI')}</textarea><small>Satu baris satu aturan. Tampil di halaman turnamen, kotak peserta & pengingat WA.</small></div>
       <label class="check"><input type="checkbox" name="report_required"${(on.report_required ?? true) ? ' checked' : ''}><span><b>Wajib kirim screenshot hasil tanding</b> (layar PERHITUNGAN) setelah main</span></label>
       <label class="check"><input type="checkbox" name="gardu_on" id="f_garduon"${on.gardu_on ? ' checked' : ''}><span>Tampilkan link gardu HGI <small class="muted">(opsional, tidak diwajibkan)</small></span></label>

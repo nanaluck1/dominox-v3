@@ -338,3 +338,8 @@ a{color:var(--red)}
 .rep-scores label{font-size:12px}
 .rep-list li{align-items:center}
 .rules{margin:4px 0 0;padding-left:18px}.rules li{margin:2px 0}
+.check.elig{background:#fff7e0;border:1px solid #e8cf8a;border-radius:10px;padding:8px 10px;margin:6px 0}
+/* Bracket gambar */
+.br-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-top:8px}
+.br-wrap img{display:block;max-width:none;height:auto;border-radius:10px;border:1px solid var(--line);cursor:zoom-in}
+.seg{display:flex;gap:6px;margin:4px 0}

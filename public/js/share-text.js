@@ -23,6 +23,7 @@ export function infoText(t, link) {
   if (t.play_time) L.push(`⏰ Patokan main: ${t.play_time}`);
   if (t.reg_quota) L.push(`👥 Kuota: *${t.reg_quota} pemain* (siapa cepat dia dapat, sisanya cadangan)`);
   L.push(`💳 Biaya daftar: *${t.fee && t.fee.on ? rp(t.fee.amount) : 'Gratis'}*`);
+  if ((t.online || {}).eligibility) L.push(`✅ *${t.online.eligibility}*`);
   L.push('🎲 Daftar perorangan, pasangan diacak panitia.');
   const rules = String((t.online || {}).room_rules ?? 'Penghitung kartu: MATI\nChat: MATI').split('\n').map((x) => x.trim()).filter(Boolean);
   if (rules.length) L.push(`⚙️ Setting kamar: ${rules.join(' · ')}`);

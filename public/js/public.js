@@ -45,8 +45,9 @@ async function renderHome() {
       ${t.reg_open && slots !== null ? `<p class="small muted" style="margin:10px 0 0">${slots ? `Sisa <b>${slots}</b> slot pemain utama. Siapa cepat dia dapat.` : 'Kuota pemain utama penuh. Pendaftar baru masuk daftar cadangan.'}</p>` : ''}
       <div class="t-actions">
         ${t.reg_open && !mine[t.id] ? `<a class="btn" href="#/t/${t.id}/daftar">${slots === 0 ? 'Daftar Cadangan' : 'Daftar Sekarang'}</a>` : ''}
-        ${mine[t.id] ? `<a class="btn" href="#/t/${t.id}">Status pendaftaran saya</a>` : ''}
-        <a class="btn alt" href="#/t/${t.id}">Lihat peserta</a>
+        ${t.status === 'ongoing' ? `<a class="btn ok" href="#/t/${t.id}">📊 Klasemen &amp; bagan</a>` : t.status === 'completed' ? `<a class="btn ok" href="#/t/${t.id}">🏆 Hasil &amp; juara</a>` : ''}
+        ${mine[t.id] ? `<a class="btn${t.status === 'ongoing' || t.status === 'completed' ? ' alt' : ''}" href="#/t/${t.id}">Status pendaftaran saya</a>` : ''}
+        ${t.status === 'registration' || !mine[t.id] ? `<a class="btn alt" href="#/t/${t.id}">Lihat peserta</a>` : ''}
       </div>
     </article>`;
   }).join('');
@@ -73,8 +74,8 @@ async function renderTournament(tid) {
     ${rulesList(t).length ? `<details class="fold"><summary>📋 Aturan main</summary><ul class="rules">${rulesList(t).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     ${t.reg_open && !mine ? `<div class="t-actions"><a class="btn block" href="#/t/${tid}/daftar">${t.reg_quota && t.main_count >= t.reg_quota ? 'Daftar Cadangan' : 'Daftar Sekarang'}</a></div>` : ''}
   </section>
-  <div id="mine"></div>
   <div id="ko"></div>
+  <div id="mine"></div>
   <div id="grp"></div>
   <div id="don"></div>
   <section class="card">
@@ -142,7 +143,22 @@ async function renderKnockoutPublic(tid) {
   if (!ko.exists) return;
   $('ko').innerHTML = `
   ${ko.complete ? `<section class="card"><h2 class="h2">🏆 Juara</h2>${podiumHtml(ko)}</section>` : ''}
-  <section class="card"><h2 class="h2">Babak Gugur <small class="muted">${ko.done}/${ko.total} laga</small></h2>${bracketHtml(ko)}</section>`;
+  <section class="card"><div class="page-head"><h2 class="h2">Babak Gugur <small class="muted">${ko.done}/${ko.total} laga</small></h2></div>
+    <div class="seg" role="tablist"><button type="button" class="chip on" data-bv="img">🖼️ Bracket</button><button type="button" class="chip" data-bv="list">📋 Daftar</button></div>
+    <div id="koImg" class="br-wrap"><p class="muted small">Menyiapkan gambar bracket…</p></div>
+    <div id="koList" hidden>${bracketHtml(ko)}</div>
+  </section>`;
+  const t = { name: (document.querySelector('.t-title') || {}).textContent || 'Babak Gugur' };
+  import('./share-image.js').then(async ({ renderBracket }) => {
+    const cv = await renderBracket(t, ko);
+    const src = cv.toDataURL('image/png');
+    $('koImg').innerHTML = `<img src="${src}" alt="Bagan babak gugur" style="width:${Math.round(cv.width / 2)}px"><p class="small muted">Geser ke samping untuk melihat seluruh bagan · ketuk gambar untuk memperbesar.</p>`;
+    $('koImg').querySelector('img').onclick = () => { const w = window.open(); if (w) w.document.write(`<title>Bagan</title><body style="margin:0;background:#fffaf0"><img src="${src}" style="max-width:none">`); };
+  }).catch(() => { $('koImg').hidden = true; $('koList').hidden = false; });
+  $('ko').querySelectorAll('[data-bv]').forEach((b) => { b.onclick = () => {
+    $('ko').querySelectorAll('[data-bv]').forEach((x) => x.classList.toggle('on', x === b));
+    $('koImg').hidden = b.dataset.bv !== 'img'; $('koList').hidden = b.dataset.bv !== 'list';
+  }; });
 }
 
 // ---------- Grup & jadwal fase grup ----------
@@ -280,7 +296,8 @@ async function renderMine(tid, mine) {
 
 // Aturan main: setting kamar + wajib screenshot hasil
 function rulesList(t) {
-  const L = String(t.room_rules || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const L = String(t.room_rules || '').split('\n').map((x) => x.trim()).filter(Boolean).map((x) => 'Setting kamar — ' + x);
+  if (t.eligibility) L.unshift(t.eligibility);
   if (t.report_required) L.push('Wajib kirim screenshot hasil (layar PERHITUNGAN) setelah main');
   return L;
 }
@@ -377,6 +394,7 @@ async function renderRegister(tid) {
         <div class="field"><label for="rDom">Domisili *</label><input id="rDom" name="domicile" maxlength="60" required placeholder="mis. Depok"></div>
         <div class="field"><label for="rClub">Klub <small class="muted">(opsional)</small></label><input id="rClub" name="club" maxlength="60" placeholder="mis. PCC Depok"></div>
       </div>
+      ${t.eligibility ? `<label class="check elig"><input type="checkbox" name="eligible" value="1" id="rElig"><span>Saya memenuhi syarat: <b>${esc(t.eligibility)}</b></span></label>` : ''}
       ${t.fee.on && !full ? `
       <fieldset class="pay-f"><legend>Bukti transfer (opsional) · minimal ${esc(rupiah(t.fee.amount))}</legend>
         ${t.fee.pay_info ? `<div class="pay-info">${esc(t.fee.pay_info)}</div>` : ''}
@@ -395,6 +413,7 @@ async function renderRegister(tid) {
   if (needPay) $('rPa').oninput = () => { const x = Number($('rPa').value) - t.fee.amount; $('rPaInfo').textContent = x > 0 ? `${rupiah(t.fee.amount)} biaya daftar + ${rupiah(x)} donasi hadiah 🙏` : x < 0 ? `Minimal ${rupiah(t.fee.amount)}.` : 'Boleh lebih — kelebihannya otomatis jadi donasi hadiah atas nama Anda.'; };
   bindForm($('regForm'), async (fd) => {
     const body = { nickname: fd.get('nickname'), account_name: fd.get('account_name'), domicile: fd.get('domicile'), club: fd.get('club') || '' };
+    if (t.eligibility) { if (!fd.get('eligible')) throw new Error(`Pendaftaran ${t.eligibility.charAt(0).toLowerCase() + t.eligibility.slice(1)}. Centang pernyataan bila Anda memenuhi syarat.`); body.eligible = '1'; }
     if (!String(body.nickname || '').trim() || !String(body.account_name || '').trim() || !String(body.domicile || '').trim()) throw new Error('Lengkapi nama, akun HGI, dan domisili.');
     let form;
     if (needPay) {
@@ -433,6 +452,9 @@ async function route() {
 window.addEventListener('hashchange', route);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').then((r) => r.update()).catch(() => {}));
+  // Versi baru aktif → muat ulang sekali agar langsung memakai tampilan terbaru
+  const hadSw = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSw && !reloaded) { reloaded = true; location.reload(); } });
 }
 route();

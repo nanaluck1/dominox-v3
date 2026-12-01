@@ -135,3 +135,77 @@ export async function renderCard(spec) {
 export function canvasToFile(cv, name) {
   return new Promise((ok) => cv.toBlob((b) => ok(new File([b], name, { type: 'image/png' })), 'image/png'));
 }
+
+// Gambar bracket (pohon babak gugur) — dipakai di halaman publik & share WA
+export async function renderBracket(t, ko) {
+  const logo = await loadLogo();
+  const R = ko.rounds.length; const M0 = Math.max(1, ko.rounds[0].matches.length);
+  const M = 48; const colW = 330; const gapX = 64; const boxH = 88; const slotH = 116; const champW = 300;
+  const HEAD = 170; const top = HEAD + 70; const bodyH = Math.max(M0 * slotH, 300);
+  const thirdH = ko.third ? 190 : 0; const FOOT = 90;
+  const Wd = M * 2 + R * (colW + gapX) + champW; const Hd = top + bodyH + thirdH + FOOT;
+  const cv = document.createElement('canvas'); cv.width = Wd; cv.height = Hd;
+  const c = cv.getContext('2d');
+  c.fillStyle = C.bg; c.fillRect(0, 0, Wd, Hd);
+  // header
+  const g = c.createLinearGradient(0, 0, Wd, HEAD); g.addColorStop(0, C.red); g.addColorStop(1, C.red2);
+  c.fillStyle = g; c.fillRect(0, 0, Wd, HEAD); c.fillStyle = C.gold; c.fillRect(0, HEAD, Wd, 8);
+  if (logo) c.drawImage(logo, M, 34, 100, 100);
+  const tx = M + (logo ? 128 : 0);
+  c.fillStyle = '#fff'; c.font = F(800, 46); c.fillText(fit(c, t.name, Wd - tx - M), tx, 88);
+  c.fillStyle = C.goldSoft; c.font = F(700, 28); c.fillText(`Bagan Babak Gugur · ${ko.done}/${ko.total} laga`, tx, 132);
+  const DONE = ['finished', 'walkover', 'double_wo'];
+  const colX = (r) => M + r * (colW + gapX);
+  const yc = (r, j) => top + ((j + 0.5) * bodyH) / ko.rounds[r].matches.length;
+  // judul babak
+  ko.rounds.forEach((rd, r) => {
+    c.fillStyle = C.red; c.font = F(800, 26); c.fillText(fit(c, rd.name, colW), colX(r), top - 30);
+    if (rd.deadline) { c.fillStyle = C.muted; c.font = F(500, 18); c.fillText('batas ' + new Date(rd.deadline).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short' }), colX(r), top - 8); }
+  });
+  const box = (m, x, y) => {
+    const done = DONE.includes(m.status); const bye = m.note && m.note.startsWith('Bye');
+    c.save(); c.shadowColor = 'rgba(0,0,0,.08)'; c.shadowBlur = 8; c.shadowOffsetY = 2;
+    c.fillStyle = '#fff'; c.beginPath(); c.roundRect(x, y - boxH / 2, colW, boxH, 12); c.fill(); c.restore();
+    c.strokeStyle = C.line; c.lineWidth = 2; c.beginPath(); c.roundRect(x, y - boxH / 2, colW, boxH, 12); c.stroke();
+    ['a', 'b'].forEach((s, k) => {
+      const ry = y - boxH / 2 + k * (boxH / 2); const p = m[s];
+      const win = done && m.winner === s; const lose = done && m.winner && m.winner !== s;
+      if (win) { c.fillStyle = '#fbf1d6'; c.beginPath(); c.roundRect(x + 2, ry + 2, colW - 4, boxH / 2 - 4, 9); c.fill(); c.fillStyle = C.gold; c.fillRect(x, ry + 6, 6, boxH / 2 - 12); }
+      c.fillStyle = lose || m.status === 'double_wo' ? '#a89a8e' : C.ink; c.font = F(win ? 800 : 600, 22);
+      c.fillText(fit(c, p ? p.name : (bye && !p ? 'bye' : '—'), colW - 80), x + 18, ry + boxH / 4 + 8);
+      const sc = m.status === 'double_wo' ? 'WO' : m.status === 'walkover' && m.score_a == null ? (win ? 'W' : 'WO') : done && m['score_' + s] != null ? String(m['score_' + s]) : '';
+      if (sc) { c.textAlign = 'right'; c.fillStyle = win ? C.win : '#a89a8e'; c.font = F(800, 24); c.fillText(sc, x + colW - 16, ry + boxH / 4 + 9); c.textAlign = 'left'; }
+      if (k === 0) { c.fillStyle = C.line; c.fillRect(x + 10, y - 1, colW - 20, 2); }
+    });
+  };
+  // garis penghubung
+  c.strokeStyle = '#cdb68a'; c.lineWidth = 3;
+  ko.rounds.forEach((rd, r) => {
+    if (r === R - 1) return;
+    rd.matches.forEach((m, j) => {
+      const x1 = colX(r) + colW; const y1 = yc(r, j); const x2 = colX(r + 1); const y2 = yc(r + 1, Math.floor(j / 2)); const mx = x1 + gapX / 2;
+      c.beginPath(); c.moveTo(x1, y1); c.lineTo(mx, y1); c.lineTo(mx, y2); c.lineTo(x2, y2); c.stroke();
+    });
+  });
+  ko.rounds.forEach((rd, r) => rd.matches.forEach((m, j) => box(m, colX(r), yc(r, j))));
+  // juara
+  const fin = ko.rounds[R - 1].matches[0]; const fx = colX(R - 1) + colW; const fy = yc(R - 1, 0);
+  c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + gapX, fy); c.stroke();
+  const champ = fin && DONE.includes(fin.status) && (fin.winner === 'a' || fin.winner === 'b') ? fin[fin.winner] : null;
+  const cx = fx + gapX; const cw = champW - 20; const ch = 150;
+  const cg = c.createLinearGradient(cx, fy - ch / 2, cx + cw, fy + ch / 2); cg.addColorStop(0, '#f6d77a'); cg.addColorStop(1, '#d5a323');
+  c.fillStyle = cg; c.beginPath(); c.roundRect(cx, fy - ch / 2, cw, ch, 18); c.fill();
+  c.textAlign = 'center'; c.fillStyle = C.red2; c.font = F(800, 40); c.fillText('🏆', cx + cw / 2, fy - 22);
+  c.font = F(900, 22); c.fillText('JUARA 1', cx + cw / 2, fy + 10);
+  c.font = F(800, 24); c.fillText(fit(c, champ ? champ.name : 'Menunggu final', cw - 24), cx + cw / 2, fy + 46); c.textAlign = 'left';
+  // perebutan juara 3
+  if (ko.third) {
+    const y3 = top + bodyH + 100; const x3 = colX(R - 1);
+    c.fillStyle = C.red; c.font = F(800, 24); c.fillText('Perebutan Juara 3', x3, y3 - boxH / 2 - 16);
+    box(ko.third, x3, y3);
+  }
+  // footer
+  c.fillStyle = C.red; c.font = F(800, 24); c.fillText('DOMINOX · Platform Turnamen Domino', M, Hd - 38);
+  c.fillStyle = '#8b6b3a'; c.font = F(500, 20); c.textAlign = 'right'; c.fillText('by Nana', Wd - M, Hd - 38); c.textAlign = 'left';
+  return cv;
+}

@@ -33,6 +33,7 @@ function publicTournament(t) {
     fee: { on: fee.on, amount: fee.amount, hours: fee.hours, pay_info: fee.on ? fee.pay_info : '' },
     play_time: on.play_time || null, group_deadline: on.group_deadline || null,
     room_rules: on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI', report_required: on.report_required ?? true,
+    eligibility: on.eligibility || '',
     logo_url: t.organizer_logo_key ? '/files/' + t.organizer_logo_key : null,
     flyer_url: t.flyer_key ? '/files/' + t.flyer_key : null,
   };
@@ -191,6 +192,8 @@ export async function handlePublic(request, env, path) {
     const account = str(body.account_name, { max: 40, required: true, label: 'Nama akun HGI' }).replace(/\s+/g, ' ');
     const domicile = str(body.domicile, { max: 60, required: true, label: 'Domisili' });
     const club = cleanClub(body.club);
+    const elig = parseJson(t.online_json).eligibility;
+    if (elig && !['1', 'true', 'on', true].includes(body.eligible)) throw new HttpError(400, `Pendaftaran ${elig.charAt(0).toLowerCase() + elig.slice(1)}. Centang pernyataan bila Anda memenuhi syarat.`, 'not_eligible');
     await expireUnpaid(db, t);
     const dup = await db.prepare('SELECT id FROM registrants WHERE tournament_id = ? AND dropped = 0 AND lower(account_name) = ?')
       .bind(t.id, accountKey(account)).first();

@@ -61,6 +61,8 @@ function readForm(body, existing) {
     ko_wa_link: url(body.ko_wa_link, { label: 'Link grup WA babak gugur' }),
     // Aturan setting kamar HGI (tampil ke peserta) & kewajiban kirim screenshot hasil
     room_rules: body.room_rules === undefined ? (exOnline.room_rules ?? DEFAULT_ROOM_RULES) : str(body.room_rules, { max: 500, label: 'Aturan kamar', multiline: true }),
+    // Syarat peserta (mis. khusus member grup online PORDI Depok) — peserta wajib mencentang saat daftar
+    eligibility: body.eligibility === undefined ? (exOnline.eligibility ?? '') : str(body.eligibility, { max: 120, label: 'Syarat peserta' }),
     report_required: body.report_required === undefined ? (exOnline.report_required ?? true) : bool(body.report_required),
   };
   return {

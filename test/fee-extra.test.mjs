@@ -91,3 +91,17 @@ test('daftar online: bukti transfer opsional saat daftar', async () => {
   r = await pub(`/api/public/tournaments/${tid}/register`, { method: 'POST', body: { nickname: 'D', account_name: 'd', domicile: 'x', noProof: true } });
   assert.equal(r.status, 201, 'cadangan tanpa bukti'); assert.equal(r.data.registrant.is_reserve, true); assert.equal(r.data.registrant.fee_status, 'none');
 });
+
+test('syarat peserta: wajib centang pernyataan', async () => {
+  const env = await makeEnv();
+  const admin = client(env); await admin.login('admin@x.com');
+  const tid = (await admin('/api/admin/tournaments', { method: 'POST', body: { name: 'Member', eligibility: 'Khusus member grup online PORDI Depok' } })).data.tournament.id;
+  await admin(`/api/admin/tournaments/${tid}/status`, { method: 'POST', body: { status: 'registration' } });
+  const pub = client(env);
+  let r = await pub(`/api/public/tournaments/${tid}/register`, { method: 'POST', body: { nickname: 'A', account_name: 'a', domicile: 'x' } });
+  assert.equal(r.status, 400); assert.equal(r.data.code, 'not_eligible');
+  r = await pub(`/api/public/tournaments/${tid}/register`, { method: 'POST', body: { nickname: 'A', account_name: 'a', domicile: 'x', eligible: '1' } });
+  assert.equal(r.status, 201);
+  r = await pub(`/api/public/tournaments/${tid}/registrants`);
+  assert.equal(r.data.tournament.eligibility, 'Khusus member grup online PORDI Depok');
+});

@@ -1,9 +1,10 @@
 /* DominoX v3 Service Worker
  * - /api/* tidak pernah disimpan (data selalu terbaru dari server)
  * - Halaman: ambil dari internet dulu, salinan HP dipakai saat offline
- * - CSS/JS/ikon: dari simpanan HP, diperbarui di latar belakang
+ * - CSS/JS: ambil dari internet dulu (selalu versi terbaru setelah update), salinan HP hanya untuk offline
+ * - Ikon/gambar: dari simpanan HP, diperbarui di latar belakang
  */
-const VERSION = 'dx3-v18';
+const VERSION = 'dx3-v23';
 const SHELL = ['/', '/index.html', '/admin/', '/css/app.css', '/js/public.js', '/js/admin.js', '/js/api.js', '/js/ui.js', '/js/views/tournaments.js', '/js/views/series.js', '/js/views/registrants.js', '/js/views/donations.js', '/js/views/drawing.js', '/js/views/scores.js', '/js/views/knockout.js', '/js/views/media.js', '/js/flyer.js', '/js/cert.js', '/js/qr.js', '/js/ocr.js', '/js/ocr-parse.js', '/js/report-public.js', '/js/views/reports-admin.js', '/js/views/report.js', '/js/views/users.js', '/js/share.js', '/js/share-text.js', '/js/share-image.js', '/manifest.json', '/favicon.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -21,6 +22,11 @@ self.addEventListener('fetch', (e) => {
     const page = url.pathname.startsWith('/admin') ? '/admin/' : '/';
     e.respondWith(fetch(req).then((r) => { if (r.ok) caches.open(VERSION).then((c) => c.put(page, r.clone())); return r; })
       .catch(() => caches.match(page).then((r) => r || new Response('Offline', { status: 503 }))));
+    return;
+  }
+  if (/\.(js|css|json)$/.test(url.pathname)) {
+    e.respondWith(fetch(req).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(VERSION).then((c) => c.put(req, cp)); } return r; })
+      .catch(() => caches.match(req).then((r) => r || new Response('', { status: 504 }))));
     return;
   }
   e.respondWith(caches.open(VERSION).then(async (c) => {
