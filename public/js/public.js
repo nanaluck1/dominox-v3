@@ -32,6 +32,8 @@ async function renderHome() {
     return;
   }
   const mine = myRegs();
+  // Turnamen utama di beranda: bagan / klasemen / donatur langsung terlihat tanpa klik
+  const feat = tournaments.find((t) => t.status === 'ongoing') || tournaments.find((t) => t.status === 'completed') || tournaments.find((t) => t.status === 'registration');
   app.innerHTML = tournaments.map((t) => {
     const slots = t.reg_quota ? Math.max(0, t.reg_quota - t.main_count) : null;
     return `
@@ -49,8 +51,12 @@ async function renderHome() {
         ${mine[t.id] ? `<a class="btn${t.status === 'ongoing' || t.status === 'completed' ? ' alt' : ''}" href="#/t/${t.id}">Status pendaftaran saya</a>` : ''}
         ${t.status === 'registration' || !mine[t.id] ? `<a class="btn alt" href="#/t/${t.id}">Lihat peserta</a>` : ''}
       </div>
-    </article>`;
+    </article>${feat && feat.id === t.id ? '<div id="ko"></div><div id="grp"></div><div id="don"></div>' : ''}`;
   }).join('');
+  if (feat) {
+    if (feat.status !== 'registration') { renderKnockoutPublic(feat.id, feat.name); renderGroups(feat.id); }
+    renderDonationSection(feat.id);
+  }
 }
 
 // ---------- Detail turnamen: info, status saya, daftar peserta ----------
@@ -137,7 +143,7 @@ async function renderSeriesPage(sid) {
   if (sc) $('juT').textContent = `Juara Umum · ${sc.series.name}${sc.series.season_name ? ' ' + sc.series.season_name : ''}`;
 }
 
-async function renderKnockoutPublic(tid) {
+async function renderKnockoutPublic(tid, tname = null) {
   let ko;
   try { ko = await api(`/api/public/tournaments/${tid}/knockout`); } catch { return; }
   if (!ko.exists) return;
@@ -148,7 +154,7 @@ async function renderKnockoutPublic(tid) {
     <div id="koImg" class="br-wrap"><p class="muted small">Menyiapkan gambar bracket…</p></div>
     <div id="koList" hidden>${bracketHtml(ko)}</div>
   </section>`;
-  const t = { name: (document.querySelector('.t-title') || {}).textContent || 'Babak Gugur' };
+  const t = { name: tname || (document.querySelector('.t-title') || {}).textContent || 'Babak Gugur' };
   import('./share-image.js').then(async ({ renderBracket }) => {
     const cv = await renderBracket(t, ko);
     const src = cv.toDataURL('image/png');

@@ -4,7 +4,7 @@
  * - CSS/JS: ambil dari internet dulu (selalu versi terbaru setelah update), salinan HP hanya untuk offline
  * - Ikon/gambar: dari simpanan HP, diperbarui di latar belakang
  */
-const VERSION = 'dx3-v23';
+const VERSION = 'dx3-v24';
 const SHELL = ['/', '/index.html', '/admin/', '/css/app.css', '/js/public.js', '/js/admin.js', '/js/api.js', '/js/ui.js', '/js/views/tournaments.js', '/js/views/series.js', '/js/views/registrants.js', '/js/views/donations.js', '/js/views/drawing.js', '/js/views/scores.js', '/js/views/knockout.js', '/js/views/media.js', '/js/flyer.js', '/js/cert.js', '/js/qr.js', '/js/ocr.js', '/js/ocr-parse.js', '/js/report-public.js', '/js/views/reports-admin.js', '/js/views/report.js', '/js/views/users.js', '/js/share.js', '/js/share-text.js', '/js/share-image.js', '/manifest.json', '/favicon.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
