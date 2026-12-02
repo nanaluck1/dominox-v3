@@ -80,6 +80,7 @@ function draw(app, ctx, tid, usable, s) {
         <ul>${byGroup(g.id).map((p) => pairLine(p, { actions: A && !locked ? `<select class="mv" data-pair="${p.id}" aria-label="Pindah ke grup"><option value="">Pindah…</option>${s.groups.filter((x) => x.id !== g.id).map((x) => `<option value="${x.id}">→ ${esc(x.name)}</option>`).join('')}</select>` : '' })).join('')}</ul>
         ${A ? `<div class="wa"><input type="url" class="waIn" data-g="${g.id}" placeholder="Link grup WA ${esc(g.name)}" value="${esc(g.wa_link || '')}"><button type="button" class="btn sm alt waSave" data-g="${g.id}">Simpan</button></div>` : ''}
       </div>`).join('')}</div>
+      ${s.size_warn ? `<div class="note">ℹ️ Ukuran grup tidak sama (${s.size_warn.map((x) => `${x.groups} grup isi ${x.size}`).join(', ')}). Peringkat 3 terbaik dihitung <b>tanpa hasil melawan juru kunci</b> grup yang lebih besar, agar jumlah laga sama.</div>` : ''}
       ${s.group_warn.length ? `<div class="note">⚠️ Masih ada klub/domisili sama dalam satu grup: ${s.group_warn.map((g) => `<b>${esc(g.group)}</b> (${g.dup.map((x) => `${esc(x.key)} ×${x.n}`).join(', ')})`).join('; ')}. Pindah/tukar pasangan bila perlu.</div>` : ''}
       ${A && !locked ? '<p class="small"><button type="button" class="btn link" id="btnUngroup">Hapus pembagian grup (pasangan tetap)</button></p>' : ''}
       <p class="small muted">Link grup WA hanya terlihat oleh peserta grup itu di kotak “Pendaftaran saya”, tidak tampil di halaman publik.</p>` : ''}

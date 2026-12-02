@@ -45,3 +45,36 @@ test('logo, flyer & pengaturan piagam', async () => {
   assert.equal((await op(`/api/admin/tournaments/${tid}/cert`, { method: 'PUT', body: {} })).status, 403);
   assert.equal((await op(`/api/admin/tournaments/${tid}/flyer`, { method: 'POST', form: png() })).status, 403);
 });
+
+test('setting kamar HGI: bawaan, pilihan form, contoh gambar & salin dalam seri', async () => {
+  const env = await makeEnv();
+  const admin = client(env); await admin.login('admin@x.com');
+  const sid = (await admin('/api/admin/series', { method: 'POST', body: { name: 'Xseries' } })).data.series.id;
+  const t1 = (await admin('/api/admin/tournaments', { method: 'POST', body: { name: 'Xseries #3', series_id: sid } })).data.tournament;
+  assert.deepEqual(t1.online.room, { kategori: 'ganda', peraturan: '7poin', counter: false, chat: false, auto: false, sandi: 'none', note: '' });
+  assert.match(t1.online.room_rules, /Auto main: Larang/);
+  // Ubah lewat form
+  let r = await admin(`/api/admin/tournaments/${t1.id}`, { method: 'PUT', body: { name: 'Xseries #3', series_id: sid, room_kategori: 'ganda', room_peraturan: '8ronde', room_counter: '0', room_chat: '1', room_auto: '0', room_sandi: 'none', room_note: 'Wajib foto layar PERHITUNGAN' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.tournament.online.room.peraturan, '8ronde'); assert.equal(r.data.tournament.online.room.chat, true);
+  assert.match(r.data.tournament.online.room_rules, /Peraturan: 8 Ronde/); assert.match(r.data.tournament.online.room_rules, /Wajib foto/);
+  // Contoh gambar
+  r = await admin(`/api/admin/tournaments/${t1.id}/room-img`, { method: 'POST', form: png() });
+  assert.equal(r.status, 200); assert.match(r.data.url, /^\/files\/pub\/room\//);
+  const key = r.data.url.slice(7);
+  await admin(`/api/admin/tournaments/${t1.id}/status`, { method: 'POST', body: { status: 'registration' } });
+  const pub = client(env);
+  const pt = (await pub(`/api/public/tournaments/${t1.id}/registrants`)).data.tournament;
+  assert.equal(pt.room.peraturan, '8ronde'); assert.equal(pt.room_img_url, r.data.url);
+  // Turnamen berikutnya di seri yang sama: gambar ikut tersalin
+  const t2 = (await admin('/api/admin/tournaments', { method: 'POST', body: { name: 'Xseries #4', series_id: sid } })).data.tournament;
+  assert.equal(t2.online.room_img, key); assert.equal(t2.room_img_url, '/files/' + key);
+  // Hapus di turnamen lama: file tetap ada karena masih dipakai #4
+  await admin(`/api/admin/tournaments/${t1.id}/room-img`, { method: 'DELETE' });
+  assert.ok(env.FILES._map.has(key), 'masih dipakai turnamen lain');
+  await admin(`/api/admin/tournaments/${t2.id}/room-img`, { method: 'DELETE' });
+  assert.ok(!env.FILES._map.has(key), 'dihapus setelah tidak dipakai');
+  // Turnamen lain tanpa seri: tidak ikut
+  const t3 = (await admin('/api/admin/tournaments', { method: 'POST', body: { name: 'Lepas' } })).data.tournament;
+  assert.equal(t3.online.room_img, undefined);
+});

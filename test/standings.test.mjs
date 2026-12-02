@@ -33,15 +33,39 @@ test('WO ganda & format 2 set', () => {
   assert.equal(b.played, 1); assert.equal(b.pts, 0); assert.equal(b.lost, 1);
 });
 
-test('peringkat 3 terbaik pakai rata-rata poin per laga (grup beda ukuran)', () => {
-  const g1 = { name: 'Grup 1', standings: [{ id: 'a', rank: 1 }, { id: 'b', rank: 2 }, { id: 'c', rank: 3, played: 3, pts: 3, diff: 0, scored: 15 }] };
-  const g2 = { name: 'Grup 2', standings: [{ id: 'd', rank: 1 }, { id: 'e', rank: 2 }, { id: 'f', rank: 3, played: 2, pts: 3, diff: -1, scored: 10 }] };
-  const g3 = { name: 'Grup 3', standings: [{ id: 'g', rank: 1 }, { id: 'h', rank: 2 }, { id: 'i', rank: 3, played: 3, pts: 4, diff: 2, scored: 16 }] };
-  const q = computeQualification([g1, g2, g3], { perGroup: 2, koSize: 8 });
-  assert.equal(q.direct_count, 6); assert.equal(q.best_needed, 2);
-  // f: 3 poin dari 2 laga = 1,5 per laga > i: 4/3 = 1,33 > c: 1,0
-  assert.deepEqual(q.qualified.filter((x) => x.how === 'best').map((x) => x.id), ['f', 'i']);
+// Grup round-robin dari daftar hasil [pemenang, kalah, skorMenang, skorKalah]
+function grp(name, ids, res) {
+  const pairs = ids.map((id) => ({ id, name: id.toUpperCase() }));
+  const matches = res.map(([w, l, sw, sl]) => ({ pair_a: w, pair_b: l, score_a: sw, score_b: sl, winner: 'a', status: 'finished' }));
+  return { name, pairs, matches, standings: computeStandings(pairs, matches) };
+}
+
+test('peringkat 3 terbaik: grup beda ukuran → hasil melawan juru kunci tidak dihitung', () => {
+  // Grup 1 (5 tim): c menang lawan d & e (6 poin dari 4 laga). Tanpa laga vs juru kunci (e): 3 poin dari 3 laga, selisih −12
+  const g1 = grp('Grup 1', ['a', 'b', 'c', 'd', 'e'], [['a', 'b', 7, 5], ['a', 'c', 7, 0], ['a', 'd', 7, 0], ['a', 'e', 7, 0], ['b', 'c', 7, 0], ['b', 'd', 7, 0], ['b', 'e', 7, 0], ['c', 'd', 7, 5], ['c', 'e', 7, 0], ['d', 'e', 7, 0]]);
+  // Grup 2 (4 tim): h 3 poin dari 3 laga, selisih −3
+  const g2 = grp('Grup 2', ['f', 'g', 'h', 'i'], [['f', 'g', 7, 5], ['f', 'h', 7, 3], ['g', 'h', 7, 2], ['f', 'i', 7, 0], ['g', 'i', 7, 0], ['h', 'i', 7, 1]]);
+  const q = computeQualification([g1, g2], { perGroup: 2, koSize: 5 });
+  assert.equal(q.uneven, true); assert.equal(q.min_size, 4);
+  assert.deepEqual(q.dropped[0].teams, ['E']);
+  const c = q.best_candidates.find((x) => x.id === 'c');
+  assert.equal(c.played, 3); assert.equal(c.pts, 3); assert.equal(c.diff, -12);
+  assert.deepEqual(q.qualified.filter((x) => x.how === 'best').map((x) => x.id), ['h'], 'h lebih baik setelah disetarakan (dulu c menang lewat rata-rata)');
+  assert.equal(q.lot_needed, null);
+  // Grup sama besar: tidak ada laga yang dibuang
+  assert.equal(computeQualification([g2, grp('Grup 3', ['j', 'k', 'l', 'm'], [['j', 'k', 7, 5], ['j', 'l', 7, 3], ['k', 'l', 7, 2], ['j', 'm', 7, 0], ['k', 'm', 7, 0], ['l', 'm', 7, 1]])], { perGroup: 2, koSize: 5 }).uneven, false);
   assert.equal(computeQualification([g1, g2], { perGroup: 2 }).qualified.length, 4, 'tanpa ukuran bagan: hanya lolos langsung');
+});
+
+test('peringkat 3 terbaik sama persis → undian panitia', () => {
+  const mk = (n, x) => grp(n, x, [[x[0], x[1], 7, 5], [x[0], x[2], 7, 3], [x[1], x[2], 7, 2], [x[0], x[3], 7, 0], [x[1], x[3], 7, 0], [x[2], x[3], 7, 1]]);
+  const g1 = mk('Grup 1', ['a', 'b', 'c', 'd']); const g2 = mk('Grup 2', ['e', 'f', 'g', 'h']);
+  const q = computeQualification([g1, g2], { perGroup: 2, koSize: 5 });
+  assert.equal(q.lot_needed.slots, 1);
+  assert.deepEqual(q.lot_needed.teams.map((x) => x.id).sort(), ['c', 'g']);
+  const q2 = computeQualification([g1, g2], { perGroup: 2, koSize: 5, lot: ['g'] });
+  assert.equal(q2.lot_needed, null);
+  assert.deepEqual(q2.qualified.filter((x) => x.how === 'best').map((x) => x.id), ['g']);
 });
 
 async function setup(mode = 'single', extra = {}) {

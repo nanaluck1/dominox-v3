@@ -18,7 +18,7 @@ export async function renderKnockout(app, ctx, tid) {
   }
   const t = tournaments.find((x) => x.id === tid);
   const ko = await api(`/api/admin/tournaments/${tid}/knockout`);
-  const A = ctx.isAdmin; const canEdit = ko.status === 'ongoing';
+  const A = ctx.isAdmin; const canEdit = ko.status === 'ongoing'; const bo3 = ko.ko_mode === 'bo3';
   const all = ko.exists ? [...ko.rounds.flatMap((r) => r.matches.map((m) => ({ ...m, rname: r.name }))), ...(ko.third ? [{ ...ko.third, rname: 'Perebutan Juara 3' }] : [])] : [];
   const todo = all.filter((m) => m.status === 'ready');
   const done = all.filter((m) => DONE.includes(m.status) && m.a && m.b && !String(m.note || '').startsWith('Bye'));
@@ -45,12 +45,13 @@ export async function renderKnockout(app, ctx, tid) {
   <div class="sum-row">
     <div><b>${ko.done}/${ko.total}</b><span>Laga selesai</span></div>
     <div><b>${ko.size}</b><span>Tim di bagan</span></div>
-    <div><b>${ko.complete ? 'Selesai' : 'Berjalan'}</b><span>Babak gugur</span></div>
+    <div><b>${bo3 ? 'Best of 3' : '1 set'}</b><span>Sistem laga</span></div>
   </div>
   ${ko.complete ? `<section class="card"><h2 class="h2">🏆 Juara</h2>${podiumHtml(ko)}${t && t.status === 'ongoing' && A ? '<p class="small muted">Semua laga selesai. Ubah status turnamen menjadi <b>Selesai</b> di menu Turnamen.</p>' : ''}</section>` : ''}
   ${canEdit ? '<div id="repPanel"></div>' : ''}
   ${canEdit ? `<section class="card"><h2 class="h2">Input hasil <small class="muted">${todo.length} laga siap main</small></h2>
-    ${todo.length ? todo.map((m) => inputCard(m)).join('') : '<p class="muted">Tidak ada laga yang siap dimainkan saat ini.</p>'}</section>` : ''}
+    ${bo3 ? '<p class="small muted">Best of three: menang 2 set lebih dulu. Kolom set 3 terbuka bila set 1 &amp; 2 berakhir 1–1.</p>' : ''}
+    ${todo.length ? todo.map((m) => inputCard(m, bo3)).join('') : '<p class="muted">Tidak ada laga yang siap dimainkan saat ini.</p>'}</section>` : ''}
   <section class="card"><h2 class="h2">Bagan</h2>${bracketHtml(ko)}</section>
   ${done.length ? `<section class="card"><h2 class="h2">Hasil</h2>${done.map((m) => doneCard(m, canEdit && A)).join('')}</section>` : ''}
   ${A && (!ko.done || ko.done === all.filter((m) => String(m.note || '').startsWith('Bye')).length) ? '<p class="small"><button type="button" class="btn link" id="koDel">Hapus bagan (buat ulang)</button></p>' : ''}`}`;
@@ -77,6 +78,7 @@ export async function renderKnockout(app, ctx, tid) {
     try { await api(`/api/admin/tournaments/${tid}/ko-deadlines`, { method: 'PUT', body: { deadlines } }); toast('Batas waktu disimpan.'); reload(); } catch (err) { toast(err.message, 5000); }
   };
   if ($('repPanel')) renderReportsPanel($('repPanel'), tid, ctx, { onChange: reload, stages: ['ko', 'third'] });
+  app.oninput = (e) => { const c = e.target.closest('.mcard'); if (c && bo3) syncSet3(c); };
   app.onclick = async (e) => {
     const b = e.target.closest('button[data-a]'); if (!b) return;
     const card = b.closest('[data-id]'); const id = card.dataset.id;
@@ -84,15 +86,26 @@ export async function renderKnockout(app, ctx, tid) {
     const NA = m.a ? m.a.name : '?'; const NB = m.b ? m.b.name : '?';
     let body; let path = 'result';
     if (a === 'save') {
-      const sa = card.querySelector('[data-sa]').value; const sb = card.querySelector('[data-sb]').value;
-      if (sa === '' || sb === '') return toast('Isi skor kedua pasangan.');
-      body = { type: 'score', score_a: +sa, score_b: +sb };
+      if (bo3) {
+        const v = setVals(card);
+        const n = isSplit(v) ? 3 : 2;
+        if (v.slice(0, n).some(([x, y]) => x === '' || y === '')) return toast(n === 3 ? 'Skor 1–1: isi juga set 3.' : 'Isi skor set 1 dan set 2.');
+        body = { type: 'score', sets: v.slice(0, n).map(([x, y]) => [+x, +y]) };
+      } else {
+        const sa = card.querySelector('[data-sa]').value; const sb = card.querySelector('[data-sb]').value;
+        if (sa === '' || sb === '') return toast('Isi skor kedua pasangan.');
+        body = { type: 'score', score_a: +sa, score_b: +sb };
+      }
       if (card.dataset.room) body.room_no = card.dataset.room;
     } else if (a === 'ocr') {
       try {
         const r = await pickAndRead([...((m.a && m.a.accounts) || []), ...NA.split(' / ')], [...((m.b && m.b.accounts) || []), ...NB.split(' / ')]);
-        card.querySelector('[data-sa]').value = r.a; card.querySelector('[data-sb]').value = r.b;
-        if (r.room) card.dataset.room = r.room;
+        if (bo3) { // isi set pertama yang masih kosong
+          const v = setVals(card); const k = v.findIndex(([x, y]) => x === '' && y === '');
+          const i = k < 0 ? 0 : k;
+          card.querySelector(`[data-s="${i}a"]`).value = r.a; card.querySelector(`[data-s="${i}b"]`).value = r.b; syncSet3(card);
+        } else { card.querySelector('[data-sa]').value = r.a; card.querySelector('[data-sb]').value = r.b; }
+        if (r.room && !card.dataset.room) card.dataset.room = r.room;
         toast(`Terbaca ${NA} ${r.a} – ${r.b} ${NB}${r.room ? ' · kamar ' + r.room : ''}${r.nameOk ? '' : ' · ⚠ nama tidak terbaca jelas'}. Periksa lalu Simpan.`, 6000);
       } catch (err) { toast(err.message, 5000); }
       return;
@@ -113,11 +126,31 @@ export async function renderKnockout(app, ctx, tid) {
   };
 }
 
-function inputCard(m) {
+// Best of three: nilai [a, b] tiap set (string), set 3 dipakai bila set 1 & 2 berakhir 1–1
+function setVals(card) { return [0, 1, 2].map((i) => [card.querySelector(`[data-s="${i}a"]`).value, card.querySelector(`[data-s="${i}b"]`).value]); }
+function isSplit(v) {
+  const w = v.slice(0, 2).map(([x, y]) => (x === '' || y === '' || x === y ? null : Number(x) > Number(y)));
+  return w[0] !== null && w[1] !== null && w[0] !== w[1];
+}
+function syncSet3(card) {
+  const on = isSplit(setVals(card));
+  card.querySelectorAll('[data-s3]').forEach((el) => { el.disabled = !on; el.placeholder = on ? '' : '–'; if (!on) el.value = ''; });
+}
+export function setsText(m) {
+  return m.sets && m.sets.length ? m.sets.map((x) => x.join('-')).join(' · ') : '';
+}
+
+function inputCard(m, bo3 = false) {
   const NA = esc(m.a.name); const NB = esc(m.b.name);
+  const inp = (k, label, s3 = false) => `<input data-s="${k}"${s3 ? ' data-s3 disabled placeholder="–"' : ''} type="number" min="0" max="99" inputmode="numeric" aria-label="${label}">`;
+  const scores = bo3
+    ? `<div class="sets sets3"><span></span><small>Set 1</small><small>Set 2</small><small>Set 3</small>
+        <span class="pn">${NA}</span>${inp('0a', NA + ' set 1')}${inp('1a', NA + ' set 2')}${inp('2a', NA + ' set 3', true)}
+        <span class="pn">${NB}</span>${inp('0b', NB + ' set 1')}${inp('1b', NB + ' set 2')}${inp('2b', NB + ' set 3', true)}</div>`
+    : `<div class="single"><span class="pn">${NA}</span><input data-sa type="number" min="0" max="99" inputmode="numeric" aria-label="Skor ${NA}"><span class="dash">–</span><input data-sb type="number" min="0" max="99" inputmode="numeric" aria-label="Skor ${NB}"><span class="pn r">${NB}</span></div>`;
   return `<article class="mcard" data-id="${m.id}">
     <div class="mc-head"><span>${esc(m.rname)}${m.stage === 'ko' ? ` · Laga ${m.no}` : ''}</span>${m.deadline ? `<span>batas ${esc(fmtDate(m.deadline, false))}</span>` : ''}</div>
-    <div class="single"><span class="pn">${NA}</span><input data-sa type="number" min="0" max="99" inputmode="numeric" aria-label="Skor ${NA}"><span class="dash">–</span><input data-sb type="number" min="0" max="99" inputmode="numeric" aria-label="Skor ${NB}"><span class="pn r">${NB}</span></div>
+    ${scores}
     <input data-note class="note-in" maxlength="200" placeholder="Catatan (opsional, tampil di publik)">
     <div class="t-actions"><button type="button" class="btn sm" data-a="save">Simpan skor</button><button type="button" class="btn sm alt" data-a="ocr">📷 Baca dari screenshot</button><button type="button" class="btn sm alt" data-a="wo-a">WO: ${NA} menang</button><button type="button" class="btn sm alt" data-a="wo-b">WO: ${NB} menang</button><button type="button" class="btn sm ghost-d" data-a="dwo">WO ganda</button></div>
   </article>`;
@@ -128,6 +161,7 @@ function doneCard(m, canClear) {
   return `<article class="mcard done" data-id="${m.id}">
     <div class="mc-head"><span>${esc(m.rname)}</span></div>
     <div class="mc-res"><span class="${m.winner === 'a' ? 'w' : ''}">${esc(m.a ? m.a.name : '—')}</span><b>${esc(sc)}</b><span class="${m.winner === 'b' ? 'w' : ''}">${esc(m.b ? m.b.name : '—')}</span></div>
+    ${m.sets && m.status === 'finished' ? `<div class="mc-sets">${esc(setsText(m))}</div>` : ''}
     ${m.note ? `<div class="mnote">${esc(m.note)}</div>` : ''}
     ${canClear && !String(m.note || '').startsWith('Lolos otomatis') ? '<div class="t-actions"><button type="button" class="btn sm alt" data-a="clear">Batalkan hasil</button></div>' : ''}
   </article>`;

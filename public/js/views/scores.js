@@ -1,6 +1,6 @@
 // Menu Skor (admin/operator): input hasil cepat fase grup + klasemen
 import { api } from '../api.js';
-import { toLocalInput, $, esc, toast, fmtDate, loading, standingsTable } from '../ui.js';
+import { toLocalInput, $, esc, toast, fmtDate, loading, standingsTable, bestTable } from '../ui.js';
 import { openShare } from '../share.js';
 import { renderReportsPanel, pickAndRead } from './reports-admin.js';
 
@@ -50,9 +50,21 @@ export async function renderScores(app, ctx, tid) {
     <h2 class="h2">Klasemen</h2>
     ${d.complete ? '<p class="ok-text small"><b>Fase grup selesai.</b> Tim yang lolos ditandai ✓.</p>' : '<p class="small muted">Klasemen sementara. Tim lolos ditentukan setelah semua laga grup selesai.</p>'}
     <div class="groups">${d.groups.map((g) => `<div class="group"><div class="gh"><b>${esc(g.name)}</b><small class="muted">${g.done}/${g.matches.length} laga</small></div>${standingsTable(g.standings, { twoSets: d.group_mode === 'two_sets', qualified: d.qualification && d.qualification.qualified })}</div>`).join('')}</div>
-    ${d.qualification && d.qualification.best_needed ? `<p class="small muted">Tambahan ${d.qualification.best_needed} tim dari peringkat ${d.qualification.per_group + 1} terbaik (rata-rata poin per laga): ${d.qualification.best_candidates.map((c) => `${esc(c.name)} ${c.avg_pts}${c.qualified ? ' ✓' : ''}`).join(' · ')}</p>` : ''}
+    ${bestTable(d.qualification || d.best_preview, { complete: !!d.qualification })}
+    ${d.qualification && d.qualification.lot_needed && ctx.isAdmin && d.draw_status === 'locked' ? `<form class="card lot-card" id="lotForm">
+      <b class="dl-title">🎲 Undian panitia</b>
+      <p class="small">Tim berikut punya poin, selisih &amp; skor masuk <b>sama persis</b>. Lakukan undian (mis. lempar koin), lalu pilih <b>${d.qualification.lot_needed.slots} tim</b> yang lolos. Bagan dibuat otomatis setelah disimpan.</p>
+      ${d.qualification.lot_needed.teams.map((x) => `<label class="check"><input type="checkbox" name="w" value="${x.id}"><span><b>${esc(x.name)}</b> <small class="muted">${esc(x.group)}</small></span></label>`).join('')}
+      <div class="dl-foot"><small class="muted">Tercatat di log aktivitas.</small><button class="btn sm" type="submit">Simpan hasil undian</button></div>
+    </form>` : ''}
   </section>`}`;
   $('scT').onchange = () => { location.hash = '#/skor/' + $('scT').value; };
+  if ($('lotForm')) $('lotForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const winners = [...$('lotForm').querySelectorAll('input[name=w]:checked')].map((x) => x.value);
+    try { await api(`/api/admin/tournaments/${tid}/qualify-lot`, { method: 'PUT', body: { winners } }); toast('Hasil undian disimpan.'); renderScores(app, ctx, tid); }
+    catch (err) { toast(err.message, 5000); }
+  };
   if ($('gdlForm')) $('gdlForm').onsubmit = async (e) => {
     e.preventDefault();
     try { await api(`/api/admin/tournaments/${tid}/group-deadline`, { method: 'PUT', body: { deadline: $('gdl').value } }); toast($('gdl').value ? 'Batas waktu fase grup disimpan.' : 'Batas waktu fase grup dihapus.'); renderScores(app, ctx, tid); }

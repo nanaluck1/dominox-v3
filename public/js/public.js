@@ -1,8 +1,10 @@
 // DominoX Online v3 — halaman publik: info turnamen & pendaftaran online
 import { api } from './api.js';
-import { $, esc, toast, fmtDate, rupiah, bindForm, loading, prizeTable, standingsTable, bracketHtml, podiumHtml, seriesTable } from './ui.js';
+import { roomCardHtml, bindRoomImg } from './room.js';
+import { $, esc, toast, fmtDate, rupiah, bindForm, loading, prizeTable, standingsTable, bracketHtml, podiumHtml, seriesTable, bestTable } from './ui.js';
 
 const app = $('app');
+bindRoomImg(app);
 const MY_KEY = 'dx3.myreg';
 
 // Pendaftaran saya disimpan di HP ini: { [tournamentId]: { id, account } }
@@ -108,6 +110,7 @@ async function renderTournament(tid) {
       ${t.organizer_name ? `<div><dt>Penyelenggara</dt><dd>${esc(t.organizer_name)}</dd></div>` : ''}
     </dl>
     ${t.description ? `<p class="pre">${esc(t.description)}</p>` : ''}
+    ${t.status !== 'completed' && t.room ? roomCardHtml(t.room, t.room_img_url) : ''}
     ${rulesList(t).length ? `<details class="fold"><summary>📋 Aturan main</summary><ul class="rules">${rulesList(t).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     ${t.reg_open && !mine ? `<div class="t-actions"><a class="btn block" href="#/t/${tid}/daftar">${t.reg_quota && t.main_count >= t.reg_quota ? 'Daftar Cadangan' : 'Daftar Sekarang'}</a></div>` : ''}
   </section>
@@ -226,14 +229,15 @@ async function renderKnockoutPublic(tid, tname = null) {
   }
   $('ko').innerHTML = `
   ${ko.complete ? psec('🏆 Juara', '', podiumHtml(ko)) : ''}
-  ${psec('🏆 Babak Gugur', `${ko.done}/${ko.total} laga`, `<div id="koImg" class="br-wrap"><p class="muted small">Menyiapkan bagan…</p></div><div id="koList" hidden>${bracketHtml(ko)}</div>`)}`;
+  ${psec('🏆 Babak Gugur', `${ko.ko_mode === 'bo3' ? 'Best of 3 · ' : ''}${ko.done}/${ko.total} laga`, `<div id="koImg" class="br-wrap"><p class="muted small">Menyiapkan bagan…</p></div><div id="koList" hidden>${bracketHtml(ko)}</div>`)}`;
   const t = { name: tname || (document.querySelector('.t-title') || {}).textContent || 'Babak Gugur' };
   import('./share-image.js').then(async ({ renderBracket }) => {
     const cv = await renderBracket(t, ko);
     const src = cv.toDataURL('image/png');
+    if (!$('koImg')) return; // halaman sudah berpindah
     $('koImg').innerHTML = `<img src="${src}" alt="Bagan babak gugur"><p class="cap">Ketuk bagan untuk memperbesar</p>`;
     $('koImg').querySelector('img').onclick = () => { const w = window.open(); if (w) w.document.write(`<title>Bagan</title><body style="margin:0;background:#fffaf0"><img src="${src}" style="max-width:none">`); };
-  }).catch(() => { $('koImg').hidden = true; $('koList').hidden = false; });
+  }).catch(() => { if ($('koImg')) { $('koImg').hidden = true; $('koList').hidden = false; } });
 }
 
 // ---------- Grup & jadwal fase grup ----------
@@ -269,7 +273,8 @@ async function renderGroups(tid, t = null) {
           ${g.matches[0] && g.matches[0].deadline ? `<p class="small muted">Batas waktu fase grup: <b>${esc(fmtDate(g.matches[0].deadline))}</b></p>` : ''}
         </details>
       </div>`;
-    }).join('')}</div>`, { fold, open: !fold });
+    }).join('')}</div>
+    ${bestTable(d.qualification || d.best_preview, { complete: d.complete })}`, { fold, open: !fold });
 }
 
 // ---------- Donasi hadiah ----------
@@ -372,14 +377,17 @@ async function renderMine(tid, mine) {
 
 // Aturan main: setting kamar + wajib screenshot hasil
 function rulesList(t) {
-  const L = String(t.room_rules || '').split('\n').map((x) => x.trim()).filter(Boolean).map((x) => 'Setting kamar — ' + x);
+  const L = []; // setting kamar tampil sebagai kartu checklist tersendiri
   if (t.eligibility) L.unshift(t.eligibility);
+  if (t.format !== 'knockout' && t.group_mode) L.push(`Fase grup: ${t.group_mode === 'two_sets' ? '1 putaran 2 set (1–1 = seri)' : '1 set rally point 7'}${t.ko_size ? ` · ${t.per_group || 2} teratas tiap grup lolos ke ${t.ko_size} besar` : ''}`);
+  if (t.ko_mode && t.format !== 'league') L.push(`Babak gugur: ${t.ko_mode === 'bo3' ? 'best of three (menang 2 set; set 3 bila 1–1)' : '1 set rally point 7'}`);
   if (t.report_required) L.push('Wajib kirim screenshot hasil (layar PERHITUNGAN) setelah main');
   return L;
 }
 function rulesNote(r) {
   const L = rulesList(r);
-  return L.length ? `<div class="note"><div><b>📋 Aturan main</b><ul class="rules">${L.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : '';
+  return (r.room ? roomCardHtml(r.room, r.room_img_url, { compact: true }) : '')
+    + (L.length ? `<div class="note"><div><b>📋 Aturan main</b><ul class="rules">${L.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : '');
 }
 
 function myStatusCard(r) {

@@ -151,3 +151,21 @@ test('juara 5–8 hanya saat mode hadiah besar', async () => {
   assert.equal(p.podium.length, 6, 'mode besar: tampil sampai Juara 6 (2 kalah perempat final, sisanya bye)');
   assert.equal(p.podium[4].prize, 150000);
 });
+
+test('undian panitia bila peringkat terbaik sama persis', async () => {
+  const { admin, pub, tid } = await groupTournament(8, 2, { ko_size: 3, per_group: 1 });
+  let g = (await admin(`/api/admin/tournaments/${tid}/matches`)).data;
+  for (const m of g.groups.flatMap((x) => x.matches)) await play(admin, m.id, 7, 5);
+  g = (await admin(`/api/admin/tournaments/${tid}/matches`)).data;
+  assert.equal(g.qualification.lot_needed.slots, 1);
+  let r = await admin(`/api/admin/tournaments/${tid}/knockout`);
+  assert.equal(r.data.can_generate, false); assert.match(r.data.reason, /undian/);
+  const ids = g.qualification.lot_needed.teams.map((x) => x.id);
+  assert.equal((await admin(`/api/admin/tournaments/${tid}/qualify-lot`, { method: 'PUT', body: { winners: ids } })).status, 400, 'harus tepat 1');
+  r = await admin(`/api/admin/tournaments/${tid}/qualify-lot`, { method: 'PUT', body: { winners: [ids[1]] } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const ko = (await pub(`/api/public/tournaments/${tid}/knockout`)).data;
+  assert.equal(ko.exists, true, 'bagan dibuat otomatis setelah undian');
+  const inKo = ko.rounds[0].matches.flatMap((m) => [m.a, m.b]).filter(Boolean).map((p) => p.id);
+  assert.ok(inKo.includes(ids[1])); assert.ok(!inKo.includes(ids[0]));
+});

@@ -43,7 +43,11 @@ export async function loadGroupStage(db, t) {
   return {
     group_mode: t.group_mode, draw_status: t.draw_status, total, done, complete, ko_started: t.draw_status === 'ko',
     groups: out,
-    qualification: complete ? computeQualification(out, { perGroup: Number(q.per_group) || 2, koSize: t.ko_size || null }) : null,
+    ...(() => {
+      const qq = computeQualification(out, { perGroup: Number(q.per_group) || 2, koSize: t.ko_size || null, lot: q.lot || [] });
+      // Selama fase grup berjalan: hanya pratinjau peringkat 3 terbaik (sementara)
+      return { qualification: complete ? qq : null, best_preview: !complete && qq.best_needed ? { best_needed: qq.best_needed, per_group: qq.per_group, uneven: qq.uneven, dropped: qq.dropped, best_candidates: qq.best_candidates } : null };
+    })(),
   };
 }
 
@@ -63,6 +67,21 @@ export function readScores(body, mode) {
     });
     const wa = s.filter(([a, b]) => a > b).length; const wb = 2 - wa;
     return { score_a: s[0][0] + s[1][0], score_b: s[0][1] + s[1][1], sets: s, winner: wa > wb ? 'a' : wb > wa ? 'b' : 'draw' };
+  }
+  if (mode === 'bo3') { // best of three: menang 2 set lebih dulu; set 3 hanya bila 1–1
+    const sets = Array.isArray(body.sets) ? body.sets.filter((x) => x && !(x[0] === '' && x[1] === '') && !(x[0] == null && x[1] == null)) : [];
+    if (sets.length < 2) throw new HttpError(400, 'Isi skor set 1 dan set 2.', 'invalid');
+    const s = sets.slice(0, 3).map((x, i) => {
+      const a = n(x[0], `Skor set ${i + 1}`); const b = n(x[1], `Skor set ${i + 1}`);
+      if (a === b) throw new HttpError(400, `Skor set ${i + 1} tidak boleh sama.`, 'invalid');
+      return [a, b];
+    });
+    const win2 = (arr) => arr.filter(([a, b]) => a > b).length;
+    const w12 = win2(s.slice(0, 2));
+    if (w12 !== 1 && s.length === 3) throw new HttpError(400, 'Set 3 hanya dimainkan bila set 1 dan set 2 berakhir 1–1.', 'invalid');
+    if (w12 === 1 && s.length < 3) throw new HttpError(400, 'Skor 1–1: isi skor set 3 (penentu).', 'invalid');
+    const wa = win2(s); const wb = s.length - wa;
+    return { score_a: wa, score_b: wb, sets: s, winner: wa > wb ? 'a' : 'b' };
   }
   const a = n(body.score_a, 'Skor'); const b = n(body.score_b, 'Skor');
   if (a === b) throw new HttpError(400, 'Skor tidak boleh sama (tidak ada seri dalam 1 set).', 'invalid');
@@ -90,7 +109,7 @@ export async function handleMatches(request, env, path) {
   const t = await db.prepare('SELECT * FROM tournaments WHERE id = ?').bind(match.tournament_id).first();
   if (t.status !== 'ongoing') throw new HttpError(409, 'Skor hanya bisa diinput saat turnamen berstatus Berjalan.', 'bad_state');
   const isKo = match.stage !== 'group';
-  const mode = isKo ? 'single' : t.group_mode; // babak gugur selalu 1 set
+  const mode = isKo ? (t.ko_mode === 'bo3' ? 'bo3' : 'single') : t.group_mode;
   const names = Object.fromEntries((await db.prepare('SELECT id, name FROM pairs WHERE id IN (?, ?)').bind(match.pair_a, match.pair_b).all()).results.map((p) => [p.id, p.name]));
 
   if (action === 'clear') { // batalkan hasil (kembali belum main)
@@ -125,12 +144,14 @@ export async function handleMatches(request, env, path) {
     r = readScores(body, mode);
   } else if (type === 'wo') {
     const w = oneOf(body.winner, ['a', 'b'], { label: 'Pemenang WO' });
-    const hasScore = mode === 'two_sets' ? Array.isArray(body.sets) : body.score_a !== undefined && body.score_a !== '';
+    const hasScore = mode !== 'single' ? Array.isArray(body.sets) : body.score_a !== undefined && body.score_a !== '';
     if (hasScore) {
       r = readScores(body, mode);
       if (r.winner !== w) throw new HttpError(400, 'Skor WO tidak sesuai dengan pemenang WO.', 'invalid');
     } else {
-      r = mode === 'two_sets'
+      r = mode === 'bo3'
+        ? { sets: w === 'a' ? [[7, 0], [7, 0]] : [[0, 7], [0, 7]], score_a: w === 'a' ? 2 : 0, score_b: w === 'a' ? 0 : 2, winner: w }
+        : mode === 'two_sets'
         ? { sets: w === 'a' ? [[7, 0], [7, 0]] : [[0, 7], [0, 7]], score_a: w === 'a' ? 14 : 0, score_b: w === 'a' ? 0 : 14, winner: w }
         : { score_a: w === 'a' ? 7 : 0, score_b: w === 'a' ? 0 : 7, sets: null, winner: w };
     }

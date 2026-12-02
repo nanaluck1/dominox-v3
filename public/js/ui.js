@@ -116,7 +116,8 @@ export function bracketHtml(ko) {
     const sc = m.status === 'finished' || (m.status === 'walkover' && m.score_a != null) ? m['score_' + s] : '';
     return `<div class="bt${w ? ' w' : ''}${l ? ' l' : ''}"><span class="bn">${p ? esc(p.name) : '<i>—</i>'}${p && p.accounts && p.accounts.length ? `<small>${p.accounts.map(esc).join(' / ')}</small>` : ''}</span><b>${sc ?? ''}</b></div>`;
   };
-  const box = (m) => `<div class="bm${m.status === 'double_wo' ? ' dwo' : ''}">${team(m, 'a')}${team(m, 'b')}${m.note ? `<div class="bnote">${esc(m.note)}</div>` : ''}</div>`;
+  const sets = (m) => (m.sets && m.sets.length && m.status === 'finished' ? `<div class="bnote bsets">Set: ${m.sets.map((x) => x.join('-')).join(' · ')}</div>` : '');
+  const box = (m) => `<div class="bm${m.status === 'double_wo' ? ' dwo' : ''}">${team(m, 'a')}${team(m, 'b')}${sets(m)}${m.note ? `<div class="bnote">${esc(m.note)}</div>` : ''}</div>`;
   return `
   <div class="bracket">${ko.rounds.map((r) => `
     <div class="bcol">
@@ -160,4 +161,17 @@ export function seriesTable(sc, { admin = false } = {}) {
     <tr class="sub"><td>Dana ${esc(sc.cfg.fund || 'Juara Umum')}</td><td class="r"><b>${esc(rupiah(sc.fund))}</b></td></tr>
     ${sc.champions.map((c, i) => `<tr><td>${['🥇', '🥈', '🥉'][i]} ${esc(c.name)} <small class="muted">${c.pct}%</small></td><td class="r"><b>${esc(rupiah(c.amount))}</b></td></tr>`).join('')}
   </tbody></table>` : ''}`;
+}
+
+// Tabel peringkat 3 (dst.) terbaik antar grup. q: qualification / best_preview dari API.
+export function bestTable(q, { complete = false } = {}) {
+  if (!q || !q.best_needed || !q.best_candidates || !q.best_candidates.length) return '';
+  const sg = (n) => (n > 0 ? '+' + n : String(n));
+  return `<div class="best-box">
+    <div class="best-h"><b>Peringkat ${q.per_group + 1} terbaik</b><small>${q.best_needed} tim lolos${complete ? '' : ' · sementara'}</small></div>
+    <div class="tbl-wrap"><table class="best-tbl"><thead><tr><th>#</th><th>Pasangan</th><th>Grup</th><th>Laga</th><th>Poin</th><th>+/-</th><th>Masuk</th></tr></thead><tbody>
+    ${q.best_candidates.map((c, i) => `<tr class="${i < q.best_needed ? 'in' : ''}${c.tied ? ' tie' : ''}"><td>${i + 1}</td><td><b>${esc(c.name)}</b>${complete && c.qualified ? ' <span class="ok-text">✓</span>' : ''}${c.tied ? ' <small class="tie-tag">undian</small>' : ''}</td><td>${esc(String(c.group).replace(/^Grup /, ''))}</td><td>${c.played}</td><td><b>${c.pts}</b></td><td>${sg(c.diff)}</td><td>${c.scored}</td></tr>`).join('')}
+    </tbody></table></div>
+    <p class="small muted">Urutan: poin → selisih skor → skor masuk → undian panitia.${q.uneven ? ` Grup ${q.dropped.map((x) => esc(String(x.group).replace(/^Grup /, ''))).join(', ')} lebih besar, jadi hasil melawan juru kunci (${q.dropped.map((x) => esc(x.teams.join(', '))).join('; ')}) tidak dihitung agar jumlah laga sama.` : ''}</p>
+  </div>`;
 }

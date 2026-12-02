@@ -172,7 +172,16 @@ export async function renderBracket(t, ko) {
       const win = done && m.winner === s; const lose = done && m.winner && m.winner !== s;
       if (win) { c.fillStyle = '#fbf1d6'; c.beginPath(); c.roundRect(x + 2, ry + 2, colW - 4, boxH / 2 - 4, 9); c.fill(); c.fillStyle = C.gold; c.fillRect(x, ry + 6, 6, boxH / 2 - 12); }
       c.fillStyle = lose || m.status === 'double_wo' ? '#a89a8e' : C.ink; c.font = F(win ? 800 : 600, 22);
-      c.fillText(fit(c, p ? p.name : (bye && !p ? 'bye' : '—'), colW - 80), x + 18, ry + boxH / 4 + 8);
+      const hasSets = m.sets && m.sets.length && m.status === 'finished';
+      const setTxt = hasSets ? m.sets.map((x) => x[k]).join(' ') : '';
+      let setW = 0;
+      if (hasSets) { c.save(); c.font = F(600, 15); setW = c.measureText(setTxt).width + 12; c.restore(); }
+      c.fillText(fit(c, p ? p.name : (bye && !p ? 'bye' : '—'), colW - 70 - setW), x + 18, ry + boxH / 4 + 8);
+      if (hasSets) { // skor tiap set (kecil, abu-abu) sebelum jumlah set yang dimenangkan
+        c.save(); c.textAlign = 'right'; c.font = F(600, 15); c.fillStyle = '#9a8c80';
+        c.fillText(setTxt, x + colW - 46, ry + boxH / 4 + 7); c.restore();
+        c.fillStyle = lose || m.status === 'double_wo' ? '#a89a8e' : C.ink; c.font = F(win ? 800 : 600, 22);
+      }
       const sc = m.status === 'double_wo' ? 'WO' : m.status === 'walkover' && m.score_a == null ? (win ? 'W' : 'WO') : done && m['score_' + s] != null ? String(m['score_' + s]) : '';
       if (sc) { c.textAlign = 'right'; c.fillStyle = win ? C.win : '#a89a8e'; c.font = F(800, 24); c.fillText(sc, x + colW - 16, ry + boxH / 4 + 9); c.textAlign = 'left'; }
       if (k === 0) { c.fillStyle = C.line; c.fillRect(x + 10, y - 1, colW - 20, 2); }

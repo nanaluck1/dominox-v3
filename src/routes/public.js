@@ -1,4 +1,7 @@
 // /api/public/* — halaman publik & pendaftaran online (tanpa login)
+import { roomOf, roomText, ROOM_DEFAULT } from '../../public/js/room.js';
+
+const DEFAULT_ROOM_RULES = roomText(ROOM_DEFAULT);
 import { HttpError, json, readJson, str, uuid, nowIso } from '../lib/http.js';
 import { parseJson, oneOf } from '../lib/validate.js';
 import { feeOf, dueFrom, countMain, expireUnpaid } from '../lib/registration.js';
@@ -27,12 +30,14 @@ function publicTournament(t) {
   return {
     id: t.id, name: t.name, description: t.description, status: t.status,
     series_id: t.series_id || null, series_name: t.series_name || null, series_no: t.series_no, starts_at: t.starts_at,
-    organizer_name: t.organizer_name, format: t.format, group_mode: t.group_mode,
+    organizer_name: t.organizer_name, format: t.format, group_mode: t.group_mode, ko_mode: t.ko_mode || 'single', ko_size: t.ko_size || null,
+    per_group: Number(parseJson(t.qualify_json).per_group) || 2,
     reg_open: t.status === 'registration' && !!t.reg_open,
     reg_quota: t.reg_quota, main_count: t.main_count || 0, reserve_count: t.reserve_count || 0,
     fee: { on: fee.on, amount: fee.amount, hours: fee.hours, pay_info: fee.on ? fee.pay_info : '' },
     play_time: on.play_time || null, group_deadline: on.group_deadline || null,
-    room_rules: on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI', report_required: on.report_required ?? true,
+    room_rules: on.room_rules ?? DEFAULT_ROOM_RULES, report_required: on.report_required ?? true,
+    room: roomOf(on), room_img_url: on.room_img ? '/files/' + on.room_img : null,
     eligibility: on.eligibility || '',
     logo_url: t.organizer_logo_key ? '/files/' + t.organizer_logo_key : null,
     flyer_url: t.flyer_key ? '/files/' + t.flyer_key : null,
@@ -76,7 +81,8 @@ async function ownView(db, reg, t) {
     fee_paid_amount: reg.fee_paid_amount || null,
     // Info khusus peserta terdaftar (tidak tampil di halaman publik)
     gardu: registered && on.gardu_on ? { id: on.gardu_id || '', link: on.gardu_link || '' } : null,
-    room_rules: on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI', report_required: on.report_required ?? true,
+    room_rules: on.room_rules ?? DEFAULT_ROOM_RULES, report_required: on.report_required ?? true,
+    room: roomOf(on), room_img_url: on.room_img ? '/files/' + on.room_img : null,
     pair: registered && reg.pair_id ? await pairInfo(db, reg) : null,
     tournament: { id: t.id, name: t.name, status: t.status },
   };
@@ -164,7 +170,8 @@ export async function handlePublic(request, env, path) {
     const strip = (r) => ({ id: r.id, name: r.name, accounts: r.accounts, rank: r.rank, played: r.played, won: r.won, drawn: r.drawn, lost: r.lost, scored: r.scored, conceded: r.conceded, diff: r.diff, pts: r.pts });
     return json({
       ok: true, ready: true, group_mode: gs.group_mode, total: gs.total, done: gs.done, complete: gs.complete, ko_started: (await db.prepare('SELECT draw_status FROM tournaments WHERE id = ?').bind(t.id).first()).draw_status === 'ko',
-      qualification: gs.qualification ? { qualified: gs.qualification.qualified, best_needed: gs.qualification.best_needed, per_group: gs.qualification.per_group } : null,
+      qualification: gs.qualification ? { qualified: gs.qualification.qualified, best_needed: gs.qualification.best_needed, per_group: gs.qualification.per_group, uneven: gs.qualification.uneven, dropped: gs.qualification.dropped, best_candidates: gs.qualification.best_needed ? gs.qualification.best_candidates : [], lot_needed: !!gs.qualification.lot_needed } : null,
+      best_preview: gs.best_preview,
       groups: gs.groups.map((g) => ({
         name: g.name,
         pairs: g.pairs.map((p) => ({ id: p.id, name: p.name, accounts: p.accounts })),

@@ -2,9 +2,9 @@
 import { HttpError, json, readJson, uuid, nowIso } from '../lib/http.js';
 import { requireUser } from '../lib/auth.js';
 import { parseJson, dateTime } from '../lib/validate.js';
-import { firstRound, seedEntries, roundName, nextPow2 } from '../lib/knockout.js';
+import { firstRound, roundName, nextPow2 } from '../lib/knockout.js';
 import { computePrize } from '../lib/prize.js';
-import { DONE } from '../lib/standings.js';
+import { DONE, computeQualification } from '../lib/standings.js';
 import { loadGroupStage } from './matches.js';
 import { shuffle } from './drawing.js';
 import { audit } from '../lib/audit.js';
@@ -31,8 +31,9 @@ async function knockoutEntries(db, t) {
   if (t.draw_status !== 'locked') return { ok: false, reason: 'Drawing grup belum dikunci.' };
   const gs = await loadGroupStage(db, t);
   if (!gs.complete) return { ok: false, reason: `Fase grup belum selesai (${gs.done}/${gs.total} laga).` };
-  const stats = Object.fromEntries(gs.groups.flatMap((g) => g.standings.map((r) => [r.id, { ...r, group: g.name }])));
-  const entries = seedEntries(gs.qualification.qualified.map((q) => stats[q.id]));
+  if (gs.qualification.lot_needed) return { ok: false, reason: `Ada ${gs.qualification.lot_needed.teams.length} tim peringkat ${gs.qualification.per_group + 1} dengan hasil sama persis. Lakukan undian dulu di menu Fase Grup.` };
+  // Urutan unggulan sudah dihitung di computeQualification (hasil melawan juru kunci grup besar tidak dihitung)
+  const entries = gs.qualification.qualified.map((q) => ({ id: q.id, name: q.name, group: q.group, rank: q.rank }));
   if (entries.length < 2) return { ok: false, reason: 'Tim lolos kurang dari 2.' };
   return { ok: true, entries };
 }
@@ -181,7 +182,7 @@ async function autoDoubleWoKo(db, t) {
 export async function loadKnockout(db, t) {
   await autoDoubleWoKo(db, t);
   const { results: ms } = await db.prepare(`SELECT * FROM matches WHERE tournament_id = ? AND ${KO} ORDER BY round_no, match_no`).bind(t.id).all();
-  if (!ms.length) return { exists: false };
+  if (!ms.length) return { exists: false, ko_mode: t.ko_mode || 'single' };
   const { results: ps } = await db.prepare(
     `SELECT p.id, p.name, p.seed, r1.account_name AS a1, r2.account_name AS a2 FROM pairs p
        LEFT JOIN registrants r1 ON r1.id = p.reg1_id LEFT JOIN registrants r2 ON r2.id = p.reg2_id WHERE p.tournament_id = ?`
@@ -191,7 +192,7 @@ export async function loadKnockout(db, t) {
   const view = (m) => ({
     id: m.id, stage: m.stage, round: m.round_no, no: m.match_no, status: m.status, winner: m.winner,
     a: m.pair_a ? pair[m.pair_a] : null, b: m.pair_b ? pair[m.pair_b] : null,
-    score_a: m.score_a, score_b: m.score_b, note: m.result_note, deadline: m.deadline, room_no: m.room_no, auto_ok: !!m.auto_ok,
+    score_a: m.score_a, score_b: m.score_b, sets: parseJson(m.sets_json, null), note: m.result_note, deadline: m.deadline, room_no: m.room_no, auto_ok: !!m.auto_ok,
   });
   const rounds = [];
   for (let r = 1; r <= R; r++) {
@@ -214,7 +215,7 @@ export async function loadKnockout(db, t) {
     }
   }
   const total = ms.length; const done = ms.filter((m) => DONE.includes(m.status)).length;
-  return { exists: true, size: rounds[0].matches.length * 2, rounds, third, complete, podium, total, done };
+  return { exists: true, ko_mode: t.ko_mode || 'single', size: rounds[0].matches.length * 2, rounds, third, complete, podium, total, done };
 }
 
 export async function withPrize(db, t, ko) {
@@ -238,7 +239,7 @@ export async function handleKnockout(request, env, path) {
     return json({ ok: true, ...(await withPrize(db, t, await loadKnockout(db, t))) });
   }
 
-  m = path.match(/^\/api\/admin\/tournaments\/([0-9a-f-]{36})\/(knockout|ko-deadlines|group-deadline)$/);
+  m = path.match(/^\/api\/admin\/tournaments\/([0-9a-f-]{36})\/(knockout|ko-deadlines|group-deadline|qualify-lot)$/);
   if (!m) throw new HttpError(404, 'Alamat API tidak ditemukan.', 'not_found');
   const t = await db.prepare('SELECT * FROM tournaments WHERE id = ?').bind(m[1]).first();
   if (!t) throw new HttpError(404, 'Turnamen tidak ditemukan.', 'not_found');
@@ -267,6 +268,25 @@ export async function handleKnockout(request, env, path) {
       db.prepare('UPDATE tournaments SET draw_status = ? WHERE id = ?').bind(t.format === 'knockout' ? 'paired' : 'locked', t.id),
     ]);
     await audit(db, { user_id: user.id, tournament_id: t.id, action: 'knockout.delete', entity: 'tournament', entity_id: t.id });
+    return json({ ok: true });
+  }
+  // Undian panitia: peringkat 3 (dst.) dengan hasil sama persis di batas lolos
+  if (m[2] === 'qualify-lot' && request.method === 'PUT') {
+    const user = await requireUser(db, request, 'admin');
+    if (t.draw_status !== 'locked') throw new HttpError(409, t.draw_status === 'ko' ? 'Bagan sudah dibuat. Hapus bagan dulu bila undian perlu diulang.' : 'Fase grup belum berjalan.', 'bad_state');
+    const body = await readJson(request);
+    const ids = Array.isArray(body.winners) ? body.winners.map(String) : [];
+    const gs = await loadGroupStage(db, t);
+    if (!gs.complete) throw new HttpError(409, 'Fase grup belum selesai.', 'bad_state');
+    const q = parseJson(t.qualify_json);
+    const need = computeQualification(gs.groups, { perGroup: Number(q.per_group) || 2, koSize: t.ko_size || null, lot: [] }).lot_needed;
+    if (!need) throw new HttpError(409, 'Tidak ada hasil sama persis yang perlu diundi.', 'bad_state');
+    const allowed = new Set(need.teams.map((x) => x.id));
+    if (ids.length !== need.slots || ids.some((x) => !allowed.has(x)) || new Set(ids).size !== ids.length) throw new HttpError(400, `Pilih tepat ${need.slots} tim pemenang undian.`, 'invalid');
+    q.lot = ids;
+    await db.prepare('UPDATE tournaments SET qualify_json = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(q), nowIso(), t.id).run();
+    await audit(db, { user_id: user.id, tournament_id: t.id, action: 'group.lot', entity: 'tournament', entity_id: t.id, data: { winners: ids, tied: need.teams.map((x) => x.name) } });
+    await maybeAutoKnockout(db, t.id);
     return json({ ok: true });
   }
   // Batas waktu fase grup (menu Fase Grup): disimpan & langsung dipasang ke laga grup yang belum selesai

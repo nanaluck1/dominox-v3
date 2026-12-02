@@ -1,11 +1,13 @@
 // /api/admin/tournaments* — kelola turnamen (admin)
 import { purgeReportPhotos } from './reports.js';
-
-export const DEFAULT_ROOM_RULES = 'Penghitung kartu: MATI\nChat: MATI';
+import { ROOM_DEFAULT, ROOM_OPTS, roomText } from '../../public/js/room.js';
 import { HttpError, json, readJson, str, uuid, nowIso } from '../lib/http.js';
 import { requireUser } from '../lib/auth.js';
 import { int, oneOf, bool, dateTime, url, parseJson } from '../lib/validate.js';
 import { audit } from '../lib/audit.js';
+
+export const DEFAULT_ROOM = { ...ROOM_DEFAULT };
+export const DEFAULT_ROOM_RULES = roomText(DEFAULT_ROOM);
 
 export const STATUS_LABEL = {
   draft: 'Draft', registration: 'Pendaftaran', ongoing: 'Berjalan', completed: 'Selesai', cancelled: 'Dibatalkan',
@@ -33,6 +35,7 @@ export function toTournament(row) {
   t.reg_open = !!t.reg_open;
   t.logo_url = t.organizer_logo_key ? '/files/' + t.organizer_logo_key : null;
   t.flyer_url = t.flyer_key ? '/files/' + t.flyer_key : null;
+  t.room_img_url = t.online && t.online.room_img ? '/files/' + t.online.room_img : null;
   return t;
 }
 
@@ -67,6 +70,19 @@ function readForm(body, existing) {
     ko_wa_link: url(body.ko_wa_link, { label: 'Link grup WA babak gugur' }),
     // Aturan setting kamar HGI (tampil ke peserta) & kewajiban kirim screenshot hasil
     room_rules: body.room_rules === undefined ? (exOnline.room_rules ?? DEFAULT_ROOM_RULES) : str(body.room_rules, { max: 500, label: 'Aturan kamar', multiline: true }),
+    // Setting kamar terstruktur (pilihan di form) → room + teks room_rules dibuat otomatis
+    ...(body.room_kategori === undefined ? (!ex.id && body.room_rules === undefined ? { room: { ...DEFAULT_ROOM } } : {}) : (() => {
+      const room = {
+        kategori: oneOf(body.room_kategori, Object.keys(ROOM_OPTS.kategori), { label: 'Kategori kamar', fallback: 'ganda' }),
+        peraturan: oneOf(body.room_peraturan, Object.keys(ROOM_OPTS.peraturan), { label: 'Peraturan kamar', fallback: '7poin' }),
+        counter: body.room_counter === 'on' || body.room_counter === true || body.room_counter === '1',
+        chat: body.room_chat === 'on' || body.room_chat === true || body.room_chat === '1',
+        auto: body.room_auto === 'on' || body.room_auto === true || body.room_auto === '1',
+        sandi: oneOf(body.room_sandi, Object.keys(ROOM_OPTS.sandi), { label: 'Kata sandi kamar', fallback: 'none' }),
+        note: str(body.room_note, { max: 300, label: 'Catatan kamar', multiline: true }) || '',
+      };
+      return { room, room_rules: roomText(room) };
+    })()),
     // Syarat peserta (mis. khusus member grup online PORDI Depok) — peserta wajib mencentang saat daftar
     eligibility: body.eligibility === undefined ? (exOnline.eligibility ?? '') : str(body.eligibility, { max: 120, label: 'Syarat peserta' }),
     report_required: body.report_required === undefined ? (exOnline.report_required ?? true) : bool(body.report_required),
@@ -78,6 +94,7 @@ function readForm(body, existing) {
     series_no: int(body.series_no, { min: 1, max: 999, label: 'Seri ke-' }),
     format: oneOf(body.format, ['group_knockout', 'knockout', 'league'], { label: 'Format', fallback: 'group_knockout' }),
     group_mode: oneOf(body.group_mode, ['single', 'two_sets'], { label: 'Sistem grup', fallback: 'single' }),
+    ko_mode: body.ko_mode === undefined ? (ex.ko_mode || 'single') : oneOf(body.ko_mode, ['single', 'bo3'], { label: 'Sistem babak gugur', fallback: 'single' }),
     starts_at: dateTime(body.starts_at, { label: 'Tanggal mulai' }),
     ko_size: int(body.ko_size, { min: 2, max: 128, label: 'Jumlah tim babak gugur' }),
     reg_quota: int(body.reg_quota, { min: 2, max: 1024, label: 'Kuota pemain' }),
@@ -127,12 +144,19 @@ export async function handleAdminTournaments(request, env, path) {
     const user = await requireUser(db, request, 'admin');
     const f = readForm(await readJson(request));
     await checkSeries(db, f.series_id);
+    // Seri yang sama: contoh gambar setting kamar disalin dari turnamen sebelumnya
+    if (f.series_id) {
+      const prev = (await db.prepare('SELECT online_json FROM tournaments WHERE series_id = ? ORDER BY created_at DESC').bind(f.series_id).all()).results
+        .map((x) => parseJson(x.online_json)).find((o) => o.room_img);
+      const on = parseJson(f.online_json);
+      if (prev && !on.room_img) { on.room_img = prev.room_img; f.online_json = JSON.stringify(on); }
+    }
     const newId = uuid();
     await db.prepare(
-      `INSERT INTO tournaments (id, name, description, series_id, series_no, format, group_mode, starts_at, ko_size, reg_quota,
+      `INSERT INTO tournaments (id, name, description, series_id, series_no, format, group_mode, ko_mode, starts_at, ko_size, reg_quota,
                                 organizer_name, fee_json, online_json, qualify_json, status, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`
-    ).bind(newId, f.name, f.description, f.series_id, f.series_no, f.format, f.group_mode, f.starts_at, f.ko_size, f.reg_quota,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)`
+    ).bind(newId, f.name, f.description, f.series_id, f.series_no, f.format, f.group_mode, f.ko_mode, f.starts_at, f.ko_size, f.reg_quota,
       f.organizer_name, f.fee_json, f.online_json, f.qualify_json, user.id, nowIso(), nowIso()).run();
     await audit(db, { user_id: user.id, tournament_id: newId, action: 'tournament.create', entity: 'tournament', entity_id: newId, data: { name: f.name } });
     return json({ ok: true, tournament: toTournament(await getRow(db, newId)) }, 201);
@@ -153,10 +177,11 @@ export async function handleAdminTournaments(request, env, path) {
     if (ex.status === 'cancelled') throw new HttpError(409, 'Turnamen yang dibatalkan tidak bisa diubah.', 'locked');
     const f = readForm(await readJson(request), ex);
     await checkSeries(db, f.series_id);
+    if (ex.draw_status === 'ko' && f.ko_mode !== (ex.ko_mode || 'single')) throw new HttpError(409, 'Sistem babak gugur tidak bisa diubah setelah bagan dibuat. Hapus bagan dulu bila perlu.', 'locked');
     await db.prepare(
-      `UPDATE tournaments SET name = ?, description = ?, series_id = ?, series_no = ?, format = ?, group_mode = ?, starts_at = ?,
+      `UPDATE tournaments SET name = ?, description = ?, series_id = ?, series_no = ?, format = ?, group_mode = ?, ko_mode = ?, starts_at = ?,
               ko_size = ?, reg_quota = ?, organizer_name = ?, fee_json = ?, online_json = ?, qualify_json = ?, updated_at = ? WHERE id = ?`
-    ).bind(f.name, f.description, f.series_id, f.series_no, f.format, f.group_mode, f.starts_at, f.ko_size, f.reg_quota,
+    ).bind(f.name, f.description, f.series_id, f.series_no, f.format, f.group_mode, f.ko_mode, f.starts_at, f.ko_size, f.reg_quota,
       f.organizer_name, f.fee_json, f.online_json, f.qualify_json, nowIso(), id).run();
     await audit(db, { user_id: user.id, tournament_id: id, action: 'tournament.update', entity: 'tournament', entity_id: id });
     return json({ ok: true, tournament: toTournament(await getRow(db, id)) });

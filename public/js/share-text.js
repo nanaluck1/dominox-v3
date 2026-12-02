@@ -1,3 +1,4 @@
+import { roomOf, roomLines, roomShort } from './room.js';
 // Penyusun teks pesan WhatsApp DominoX (tanpa DOM — bisa diuji di Node)
 // Format WA: *tebal*, _miring_
 
@@ -25,8 +26,8 @@ export function infoText(t, link) {
   L.push(`💳 Biaya daftar: *${t.fee && t.fee.on ? rp(t.fee.amount) : 'Gratis'}*`);
   if ((t.online || {}).eligibility) L.push(`✅ *${t.online.eligibility}*`);
   L.push('🎲 Daftar perorangan, pasangan diacak panitia.');
-  const rules = String((t.online || {}).room_rules ?? 'Penghitung kartu: MATI\nChat: MATI').split('\n').map((x) => x.trim()).filter(Boolean);
-  if (rules.length) L.push(`⚙️ Setting kamar: ${rules.join(' · ')}`);
+  const rules = roomShort(roomOf(t.online || {}));
+  if (rules) L.push(`⚙️ Setting kamar: *${rules}*`);
   if ((t.online || {}).report_required ?? true) L.push('📷 Wajib kirim screenshot hasil tanding.');
   if (t.description) L.push('', t.description);
   L.push('', '📝 *Daftar di sini:*', link, '', FOOT);
@@ -44,6 +45,12 @@ export function standingsText(t, gs, groupName = null) {
       L.push(`${r.rank}. *${r.name}*${q.has(r.id) ? ' ✅' : ''} — ${r.pts} poin (${r.won}M ${gs.group_mode === 'two_sets' ? r.drawn + 'S ' : ''}${r.lost}K, ${r.diff > 0 ? '+' : ''}${r.diff})`);
       if (r.accounts && r.accounts.length) L.push(`    _${r.accounts.join(' / ')}_`);
     });
+  }
+  const bq = gs.qualification || gs.best_preview;
+  if (!groupName && bq && bq.best_needed && bq.best_candidates && bq.best_candidates.length) {
+    L.push('', `*Peringkat ${bq.per_group + 1} terbaik* (${bq.best_needed} lolos${gs.complete ? '' : ', sementara'})`);
+    bq.best_candidates.forEach((c, i) => L.push(`${i + 1}. ${c.name} _(${c.group})_ — ${c.pts} poin, ${c.diff > 0 ? '+' : ''}${c.diff}, masuk ${c.scored}${gs.complete && c.qualified ? ' ✅' : ''}`));
+    if (bq.uneven) L.push(`_Grup ${bq.dropped.map((x) => x.group.replace(/^Grup /, '')).join(', ')} lebih besar: hasil melawan juru kunci tidak dihitung._`);
   }
   if (gs.complete) L.push('', '✅ = lolos ke babak gugur');
   L.push('', FOOT);
@@ -76,8 +83,10 @@ export function bracketText(t, ko) {
   const line = (m) => {
     const a = m.a ? m.a.name : '—'; const b = m.b ? m.b.name : '—';
     if (m.note && m.note.startsWith('Bye')) return `• ${m.a ? a : b} _(bye)_`;
-    return `• ${a} ${DONE.includes(m.status) ? `*${m.status === 'double_wo' ? 'WO ganda' : m.score_a != null ? `${m.score_a}-${m.score_b}` : 'WO'}*` : 'vs'} ${b}`;
+    const st = m.sets && m.sets.length && m.status === 'finished' ? ` _(${m.sets.map((x) => x.join('-')).join(', ')})_` : '';
+    return `• ${a} ${DONE.includes(m.status) ? `*${m.status === 'double_wo' ? 'WO ganda' : m.score_a != null ? `${m.score_a}-${m.score_b}` : 'WO'}*` : 'vs'} ${b}${st}`;
   };
+  if (ko.ko_mode === 'bo3') L.push('_Sistem: best of three (menang 2 set)_');
   ko.rounds.forEach((r) => {
     L.push('', `*${r.name}*${r.deadline ? ` _(batas ${tgl(r.deadline)})_` : ''}`);
     r.matches.forEach((m) => L.push(line(m)));
@@ -130,7 +139,8 @@ export function reminderText(t, { stage, roundName = null, deadline }) {
   const L = [`⏰ *PENGINGAT ${what}*`, `*${t.name}*`, ''];
   L.push(`Batas waktu: *${tgl(deadline)}*`, '');
   L.push('Mohon segera selesaikan pertandingan sebelum batas waktu. Ketentuan:');
-  String(on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI').split('\n').map((x) => x.trim()).filter(Boolean).forEach((x) => L.push(`• Setting kamar — ${x}`));
+  if (stage !== 'group' && t.ko_mode === 'bo3') L.push('• Sistem *best of three*: menang 2 set lebih dulu; set 3 hanya bila 1–1. Kirim screenshot *tiap set*.');
+  L.push('• *Setting kamar HGI:*'); roomLines(roomOf(on)).forEach((x) => L.push(`   ▫️ ${x}`));
   if (on.report_required ?? true) L.push('• *Wajib kirim screenshot hasil* (layar PERHITUNGAN) lewat halaman turnamen → "Pendaftaran saya" → Lapor hasil.');
   L.push(`• Patokan main ${on.play_time || '20.00 WIB'} atau sesuai kesepakatan peserta.`);
   L.push('• Batas waktu tidak bisa diganggu gugat. Tim yang sulit bermain di-WO; bila kedua tim sama-sama sulit main jadi *WO ganda* (sama-sama tidak dapat poin).');

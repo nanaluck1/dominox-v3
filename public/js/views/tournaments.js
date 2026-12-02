@@ -1,5 +1,7 @@
 // Menu Turnamen (admin)
 import { api } from '../api.js';
+import { roomOf, ROOM_DEFAULT, ROOM_OPTS } from '../room.js';
+import { shrink } from './media.js';
 import { $, esc, toast, fmtDate, rupiah, statusBadge, STATUS, bindForm, formObject, toLocalInput, loading } from '../ui.js';
 import { openShare } from '../share.js';
 
@@ -16,6 +18,7 @@ const ACTION_LABEL = {
 };
 const FORMAT_LABEL = { group_knockout: 'Grup + Babak Gugur', knockout: 'Langsung Babak Gugur', league: 'Liga (setengah kompetisi)' };
 const MODE_LABEL = { single: '1 set (rally point 7)', two_sets: '1 putaran 2 set' };
+const KO_MODE_LABEL = { single: '1 set (rally point 7)', bo3: 'Best of three (menang 2 set)' };
 
 export async function renderTournamentList(app, ctx) {
   app.innerHTML = `
@@ -125,8 +128,13 @@ export async function renderTournamentForm(app, ctx, id) {
     api('/api/admin/series'),
     id ? api(`/api/admin/tournaments/${id}`) : Promise.resolve({ tournament: null }),
   ]);
-  const t = tRes.tournament || { format: 'group_knockout', group_mode: 'single', fee: { on: false, amount: 10000, hours: 6 }, online: { play_time: '20.00 WIB', eligibility: 'Khusus member grup online PORDI Depok', gardu_on: false, report_required: true, room_rules: 'Penghitung kartu: MATI\nChat: MATI', gardu_id: '10000235', gardu_link: 'https://s.topinterface.net/data/sharePage.do?shareType=65&clubId=10000235&linkType=2' }, reg_quota: 64 };
+  const t = tRes.tournament || { format: 'group_knockout', group_mode: 'single', fee: { on: false, amount: 10000, hours: 6 }, online: { play_time: '20.00 WIB', eligibility: 'Khusus member grup online PORDI Depok', gardu_on: false, report_required: true, room: { ...ROOM_DEFAULT }, gardu_id: '10000235', gardu_link: 'https://s.topinterface.net/data/sharePage.do?shareType=65&clubId=10000235&linkType=2' }, reg_quota: 64 };
   const fee = t.fee || {}; const on = t.online || {};
+  let room = roomOf(on); if (room.legacy) room = { ...ROOM_DEFAULT, note: room.lines.join('\n') };
+  // Turnamen baru dalam seri: setting kamar disalin dari turnamen terakhir di seri itu
+  const allT = id ? [] : (await api('/api/admin/tournaments')).tournaments;
+  const lastInSeries = (sid) => allT.filter((x) => x.series_id === sid && x.online && x.online.room).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+  const seriesNote = ' (bila masuk seri, gambar turnamen sebelumnya di seri itu ikut tersalin)';
   const sel = (v, opts) => Object.entries(opts).map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
   const seriesOpts = '<option value="">— Tanpa seri —</option>' + series.map((s) => `<option value="${s.id}"${s.id === t.series_id ? ' selected' : ''}>${esc(s.name)}${s.season_name ? ' · ' + esc(s.season_name) : ''}</option>`).join('');
 
@@ -158,8 +166,10 @@ export async function renderTournamentForm(app, ctx, id) {
       </div>
       <div class="row2">
         <div class="field"><label for="f_pg">Lolos langsung per grup</label><input id="f_pg" name="per_group" type="number" min="1" max="8" inputmode="numeric" value="${esc((t.qualify && t.qualify.per_group) || 2)}"></div>
-        <div class="field"><label for="f_ko">Jumlah tim babak gugur</label><input id="f_ko" name="ko_size" type="number" min="2" max="128" inputmode="numeric" value="${esc(t.ko_size)}" placeholder="Mis. 16"><small>Bila lolos langsung kurang, ditambah peringkat berikutnya terbaik (rata-rata poin per laga).</small></div>
+        <div class="field"><label for="f_ko">Jumlah tim babak gugur</label><input id="f_ko" name="ko_size" type="number" min="2" max="128" inputmode="numeric" value="${esc(t.ko_size)}" placeholder="Mis. 16"><small>Bila lolos langsung kurang, ditambah peringkat berikutnya terbaik. Bila ukuran grup tidak sama, hasil melawan juru kunci grup yang lebih besar tidak dihitung.</small></div>
       </div>
+      <div class="field"><label for="f_komode">Sistem pertandingan babak gugur</label><select id="f_komode" name="ko_mode"${t.draw_status === 'ko' ? ' disabled' : ''}>${sel(t.ko_mode || 'single', KO_MODE_LABEL)}</select>
+        <small>${t.draw_status === 'ko' ? 'Terkunci karena bagan sudah dibuat.' : 'Best of three: menang 2 set lebih dulu; set 3 hanya bila 1–1. Terkunci setelah bagan dibuat.'}</small></div>
     </fieldset>
 
     <fieldset><legend>Pendaftaran</legend>
@@ -180,7 +190,27 @@ export async function renderTournamentForm(app, ctx, id) {
       <p class="small muted">Batas waktu diatur di menu <b>Fase Grup</b> (fase grup) dan <b>Babak Gugur</b> (tiap babak).</p>
       <label class="check"><input type="checkbox" name="auto_double_wo"${on.auto_double_wo ? ' checked' : ''}><span>Laga tanpa hasil sampai batas waktu otomatis <b>WO ganda</b></span></label>
       <div class="field"><label for="f_elig">Syarat peserta</label><input id="f_elig" name="eligibility" maxlength="120" value="${esc(on.eligibility ?? '')}" placeholder="Khusus member grup online PORDI Depok"><small>Tampil di flyer &amp; form daftar; peserta wajib mencentang pernyataan. Kosongkan bila terbuka untuk umum.</small></div>
-      <div class="field"><label for="f_rules">Aturan setting kamar HGI</label><textarea id="f_rules" name="room_rules" rows="3" maxlength="500">${esc(on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI')}</textarea><small>Satu baris satu aturan. Tampil di halaman turnamen, kotak peserta & pengingat WA.</small></div>
+      <div class="room-form">
+        <b class="dl-title">🎮 Setting kamar HGI</b>
+        <p class="small muted">Gardu → Buat → <b>Domino Partner</b>. Tampil sebagai checklist di halaman turnamen, kotak peserta, form lapor hasil &amp; pengingat WA.</p>
+        <div class="row2">
+          <div class="field"><label for="r_kat">Kategori</label><select id="r_kat" name="room_kategori">${sel(room.kategori, ROOM_OPTS.kategori)}</select></div>
+          <div class="field"><label for="r_per">Peraturan</label><select id="r_per" name="room_peraturan">${sel(room.peraturan, ROOM_OPTS.peraturan)}</select></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="r_cnt">Penghitung kartu</label><select id="r_cnt" name="room_counter">${sel(room.counter ? '1' : '0', { 0: 'Tidak pakai', 1: 'Pakai' })}</select></div>
+          <div class="field"><label for="r_chat">Chat</label><select id="r_chat" name="room_chat">${sel(room.chat ? '1' : '0', { 0: 'Tidak pakai', 1: 'Pakai' })}</select></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="r_auto">Auto main</label><select id="r_auto" name="room_auto">${sel(room.auto ? '1' : '0', { 0: 'Larang', 1: 'Izinkan' })}</select></div>
+          <div class="field"><label for="r_pw">Kata sandi</label><select id="r_pw" name="room_sandi">${sel(room.sandi, ROOM_OPTS.sandi)}</select></div>
+        </div>
+        <div class="field"><label for="r_note">Catatan tambahan <small class="muted">(opsional)</small></label><textarea id="r_note" name="room_note" rows="2" maxlength="300">${esc(room.note || '')}</textarea></div>
+        ${id ? `<div class="field"><label>Contoh screenshot setting kamar <small class="muted">(opsional)</small></label>
+          <div class="room-img-row">${t.room_img_url ? `<img src="${esc(t.room_img_url)}" alt="Contoh setting kamar" class="room-thumb">` : '<span class="small muted">Belum ada gambar.</span>'}</div>
+          <div class="t-actions"><label class="btn sm alt file-btn">${t.room_img_url ? 'Ganti gambar' : 'Pilih gambar'}<input type="file" id="roomImgIn" accept="image/*" hidden></label>${t.room_img_url ? '<button type="button" class="btn sm ghost-d" id="roomImgDel">Hapus</button>' : ''}</div>
+          <small>Peserta bisa mengetuk "📷 Lihat contoh" untuk mencocokkan dengan layar HGI mereka.</small></div>` : `<p class="small muted">Contoh screenshot setting kamar bisa diunggah setelah turnamen dibuat${seriesNote}.</p>`}
+      </div>
       <label class="check"><input type="checkbox" name="report_required"${(on.report_required ?? true) ? ' checked' : ''}><span><b>Wajib kirim screenshot hasil tanding</b> (layar PERHITUNGAN) setelah main</span></label>
       <label class="check"><input type="checkbox" name="gardu_on" id="f_garduon"${on.gardu_on ? ' checked' : ''}><span>Tampilkan link gardu HGI <small class="muted">(opsional, tidak diwajibkan)</small></span></label>
       <div class="row2" id="garduBox">
@@ -202,6 +232,22 @@ export async function renderTournamentForm(app, ctx, id) {
     $('garduBox').hidden = !$('f_garduon').checked;
   };
   $('f_feeon').onchange = sync; $('f_garduon').onchange = sync; sync();
+  if (!id) $('f_series').addEventListener('change', () => {
+    const prev = lastInSeries($('f_series').value); if (!prev) return;
+    const r = { ...ROOM_DEFAULT, ...prev.online.room };
+    $('r_kat').value = r.kategori; $('r_per').value = r.peraturan; $('r_cnt').value = r.counter ? '1' : '0'; $('r_chat').value = r.chat ? '1' : '0';
+    $('r_auto').value = r.auto ? '1' : '0'; $('r_pw').value = r.sandi; $('r_note').value = r.note || '';
+    toast(`Setting kamar disalin dari ${prev.name}.`);
+  });
+  if ($('roomImgIn')) $('roomImgIn').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const fd = new FormData(); fd.set('photo', await shrink(f, 1280)); await api(`/api/admin/tournaments/${id}/room-img`, { method: 'POST', form: fd }); toast('Contoh setting kamar disimpan.'); renderTournamentForm(app, ctx, id); }
+    catch (err) { toast(err.message, 5000); }
+  };
+  if ($('roomImgDel')) $('roomImgDel').onclick = async () => {
+    if (!confirm('Hapus contoh gambar setting kamar?')) return;
+    try { await api(`/api/admin/tournaments/${id}/room-img`, { method: 'DELETE' }); renderTournamentForm(app, ctx, id); } catch (err) { toast(err.message, 5000); }
+  };
 
 
   bindForm($('tForm'), async (fd) => {

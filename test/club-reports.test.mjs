@@ -166,3 +166,61 @@ test('lapor hasil: peserta → setujui / tolak, kamar & foto dihapus, setujui ot
   await admin(`/api/admin/tournaments/${tid}/status`, { method: 'POST', body: { status: 'completed' } });
   assert.equal([...env.FILES._map.keys()].filter((k) => k.startsWith('report/')).length, 0);
 });
+
+test('babak gugur best of three: input panitia, WO, laporan 3 screenshot, terkunci setelah bagan', async () => {
+  const { env, admin, pub, tid, regs } = await ongoing(8, { format: 'knockout', ko_mode: 'bo3' });
+  let r = await admin(`/api/admin/tournaments/${tid}`);
+  assert.equal(r.data.tournament.ko_mode, 'bo3');
+  assert.equal((await pub(`/api/public/tournaments/${tid}/registrants`)).data.tournament.ko_mode, 'bo3');
+  await admin(`/api/admin/tournaments/${tid}/drawing/pair`, { method: 'POST', body: {} });
+  await admin(`/api/admin/tournaments/${tid}/knockout`, { method: 'POST', body: {} });
+  // Tidak bisa diubah setelah bagan dibuat
+  const tv = r.data.tournament;
+  r = await admin(`/api/admin/tournaments/${tid}`, { method: 'PUT', body: { name: tv.name, format: 'knockout', ko_mode: 'single', per_group: 2, ko_size: 2 } });
+  assert.equal(r.status, 409);
+  let ko = (await admin(`/api/admin/tournaments/${tid}/knockout`)).data;
+  assert.equal(ko.ko_mode, 'bo3');
+  const [m1, m2] = ko.rounds[0].matches;
+  const res = (m, body) => admin(`/api/admin/matches/${m.id}/result`, { method: 'POST', body });
+  assert.equal((await res(m1, { type: 'score', score_a: 7, score_b: 3 })).status, 400, 'perlu skor per set');
+  assert.equal((await res(m1, { type: 'score', sets: [[7, 5], [3, 7]] })).status, 400, '1–1 wajib set 3');
+  assert.equal((await res(m1, { type: 'score', sets: [[7, 5], [7, 3], [7, 1]] })).status, 400, '2–0 tidak boleh ada set 3');
+  assert.equal((await res(m1, { type: 'score', sets: [[7, 5], [3, 7], [7, 7]] })).status, 400, 'skor set sama');
+  assert.equal((await res(m1, { type: 'score', sets: [[7, 5], [3, 7], [2, 7], [] ] })).status, 200);
+  assert.equal((await res(m2, { type: 'wo', winner: 'a' })).status, 200);
+  ko = (await admin(`/api/admin/tournaments/${tid}/knockout`)).data;
+  const d1 = ko.rounds[0].matches[0]; const d2 = ko.rounds[0].matches[1];
+  assert.equal(d1.winner, 'b'); assert.equal(d1.score_a, 1); assert.equal(d1.score_b, 2); assert.equal(d1.sets.length, 3);
+  assert.equal(d2.score_a, 2); assert.equal(d2.score_b, 0); assert.deepEqual(d2.sets, [[7, 0], [7, 0]]);
+  // Final (laga kritis): laporan peserta dengan 3 screenshot
+  const fin = ko.rounds[1].matches[0];
+  const acc = Object.fromEntries(regs.map((x) => [x.id, x.account_name]));
+  let reg = null; let mm = null;
+  for (const x of regs) { const d = (await pub(`/api/public/registrants/${x.id}/matches?account=${acc[x.id]}`)).data; const f = d.matches.find((y) => y.id === fin.id); if (f) { reg = x; mm = f; break; } }
+  assert.ok(reg, 'ada peserta final'); assert.equal(mm.mode, 'bo3');
+  const send = (sets, photos) => {
+    const f = new FormData();
+    f.set('account', acc[reg.id]); f.set('match_id', mm.id); f.set('sets', JSON.stringify(sets)); f.set('room_no', '555111');
+    f.set('ocr', JSON.stringify({ reads: sets.map((s) => ({ room: '555111', left: s[0], right: s[1], mine_side: 'left', left_text: mm.mine.accounts.join(' '), right_text: mm.opp.accounts.join(' ') })) }));
+    ['photo', 'photo2', 'photo3'].slice(0, photos).forEach((k) => f.set(k, new File([JPG], 's.jpg', { type: 'image/jpeg' })));
+    return pub(`/api/public/registrants/${reg.id}/report`, { method: 'POST', form: f });
+  };
+  assert.equal((await send([[7, 5], [3, 7], [7, 2]], 2)).status, 400, 'butuh 3 screenshot');
+  assert.equal((await send([[7, 5], [7, 3], [7, 2]], 3)).status, 400, 'set 3 hanya bila 1–1');
+  r = await send([[7, 5], [3, 7], [7, 2]], 3);
+  assert.equal(r.status, 201, JSON.stringify(r.data)); assert.equal(r.data.report.photos, 3);
+  const ad = (await admin(`/api/admin/tournaments/${tid}/reports`)).data;
+  assert.equal((await admin(`/api/admin/reports/${ad.pending[0].id}/photo/3`)).status, 200);
+  r = await admin(`/api/admin/reports/${ad.pending[0].id}`, { method: 'POST', body: { action: 'approve' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  ko = (await admin(`/api/admin/tournaments/${tid}/knockout`)).data;
+  const f2 = ko.rounds[1].matches[0];
+  const mineIsA = f2.a.accounts.includes(reg.account_name);
+  assert.equal(f2.winner, mineIsA ? 'a' : 'b'); assert.equal(Math.max(f2.score_a, f2.score_b), 2);
+  assert.equal([...env.FILES._map.keys()].filter((k) => k.startsWith('report/')).length, 0, 'screenshot dihapus');
+});
+
+test('default babak gugur 1 set', async () => {
+  const { admin, tid } = await ongoing(4);
+  assert.equal((await admin(`/api/admin/tournaments/${tid}`)).data.tournament.ko_mode, 'single');
+});

@@ -9,6 +9,9 @@ import { DONE } from '../lib/standings.js';
 import { applyResult, readScores } from './matches.js';
 import { ipLimit, getOwnReg, getTournament } from './public.js';
 import { matchSides } from '../../public/js/ocr-parse.js';
+import { roomOf, roomText, ROOM_DEFAULT } from '../../public/js/room.js';
+
+const DEFAULT_ROOM_RULES = roomText(ROOM_DEFAULT);
 
 const num = (v) => { const n = Number(v); return Number.isInteger(n) && n >= 0 && n <= 99 ? n : null; };
 
@@ -20,17 +23,17 @@ async function pairNames(db, pairId) {
   return p ? { id: p.id, name: p.name, accounts: [p.a1, p.a2].filter(Boolean), names: [p.a1, p.a2, p.n1, p.n2].filter(Boolean) } : null;
 }
 
-function modeOf(t, match) { return match.stage === 'group' ? t.group_mode : 'single'; }
+function modeOf(t, match) { return match.stage === 'group' ? t.group_mode : (t.ko_mode === 'bo3' ? 'bo3' : 'single'); }
 // Skor laporan → format hasil yang sama dengan input panitia (pemenang dihitung dengan aturan yang sama)
 const scoresOf = (r, t, match) => readScores({ score_a: r.score_a, score_b: r.score_b, sets: parseJson(r.sets_json, null) }, modeOf(t, match));
 
 // Hapus screenshot laporan dari R2 (kosongkan kuncinya di database)
 export async function purgeReportPhotos(env, db, where, ...args) {
-  const rows = (await db.prepare(`SELECT id, photo_key, photo2_key FROM match_reports WHERE (photo_key IS NOT NULL OR photo2_key IS NOT NULL) AND ${where}`).bind(...args).all()).results;
+  const rows = (await db.prepare(`SELECT id, photo_key, photo2_key, photo3_key FROM match_reports WHERE (photo_key IS NOT NULL OR photo2_key IS NOT NULL OR photo3_key IS NOT NULL) AND ${where}`).bind(...args).all()).results;
   for (const r of rows) {
-    for (const k of [r.photo_key, r.photo2_key]) { try { if (k && env.FILES && env.FILES.delete) await env.FILES.delete(k); } catch { /* biarkan */ } }
+    for (const k of [r.photo_key, r.photo2_key, r.photo3_key]) { try { if (k && env.FILES && env.FILES.delete) await env.FILES.delete(k); } catch { /* biarkan */ } }
   }
-  if (rows.length) await db.batch(rows.map((r) => db.prepare('UPDATE match_reports SET photo_key = NULL, photo2_key = NULL WHERE id = ?').bind(r.id)));
+  if (rows.length) await db.batch(rows.map((r) => db.prepare('UPDATE match_reports SET photo_key = NULL, photo2_key = NULL, photo3_key = NULL WHERE id = ?').bind(r.id)));
   return rows.length;
 }
 
@@ -82,7 +85,7 @@ function reportView(r, extra = {}) {
   return {
     id: r.id, match_id: r.match_id, pair_id: r.pair_id, by: r.account_name, status: r.status, note: r.note,
     score_a: r.score_a, score_b: r.score_b, sets: parseJson(r.sets_json, null), room_no: r.room_no, edited: !!r.edited,
-    name_ok: !!o.name_ok, photos: [r.photo_key, r.photo2_key].filter(Boolean).length, created_at: r.created_at, decided_at: r.decided_at, ...extra,
+    name_ok: !!o.name_ok, photos: [r.photo_key, r.photo2_key, r.photo3_key].filter(Boolean).length, created_at: r.created_at, decided_at: r.decided_at, ...extra,
   };
 }
 
@@ -108,7 +111,7 @@ export async function handleReports(request, env, path) {
     }
     const reps = (await db.prepare('SELECT * FROM match_reports WHERE registrant_id = ? ORDER BY created_at DESC LIMIT 10').bind(reg.id).all()).results;
     const on = parseJson(t.online_json);
-    return json({ ok: true, can_report: t.status === 'ongoing', room_rules: on.room_rules ?? 'Penghitung kartu: MATI\nChat: MATI', report_required: on.report_required ?? true, matches: out, reports: reps.map((r) => reportView(r)) });
+    return json({ ok: true, can_report: t.status === 'ongoing', room_rules: on.room_rules ?? DEFAULT_ROOM_RULES, room: roomOf(on), room_img_url: on.room_img ? '/files/' + on.room_img : null, report_required: on.report_required ?? true, matches: out, reports: reps.map((r) => reportView(r)) });
   }
 
   if ((m = path.match(/^\/api\/public\/registrants\/([0-9a-f-]{36})\/report$/)) && method === 'POST') {
@@ -131,9 +134,10 @@ export async function handleReports(request, env, path) {
     const readList = Array.isArray(ocr.reads) ? ocr.reads : [];
     // Angka hasil baca dari sudut pandang pelapor (kiri/kanan layar → saya/lawan)
     const readOf = (rd) => (rd.mine_side === 'right' ? { mine: num(rd.right), opp: num(rd.left) } : rd.mine_side === 'left' ? { mine: num(rd.left), opp: num(rd.right) } : {});
-    if (mode === 'two_sets') {
+    if (mode !== 'single') {
       const raw = parseJson(String(form.get('sets') || '[]'), []);
-      if (!Array.isArray(raw) || raw.length !== 2) throw new HttpError(400, 'Isi skor set 1 dan set 2.', 'invalid');
+      const nSets = Array.isArray(raw) ? raw.length : 0;
+      if (mode === 'two_sets' ? nSets !== 2 : nSets < 2 || nSets > 3) throw new HttpError(400, 'Isi skor tiap set.', 'invalid');
       sets = raw.map((x, i) => {
         const mn = num(x && x[0]); const op = num(x && x[1]);
         if (mn === null || op === null || mn === op) throw new HttpError(400, `Skor set ${i + 1} tidak valid (tidak boleh sama).`, 'invalid');
@@ -141,7 +145,8 @@ export async function handleReports(request, env, path) {
         if (rd.mine !== mn || rd.opp !== op) edited = true;
         return toAB(mn, op);
       });
-      sa = sets.reduce((s, x) => s + x[0], 0); sb = sets.reduce((s, x) => s + x[1], 0);
+      const r = readScores({ sets }, mode); // cek aturan (mis. best of three: set 3 hanya bila 1–1)
+      sa = r.score_a; sb = r.score_b;
     } else {
       const mn = num(form.get('score_mine')); const op = num(form.get('score_opp'));
       if (mn === null || op === null || mn === op) throw new HttpError(400, 'Skor tidak valid (harus angka dan tidak boleh sama).', 'invalid');
@@ -156,9 +161,11 @@ export async function handleReports(request, env, path) {
       const s = matchSides(String(rd.left_text || '').slice(0, 300), String(rd.right_text || '').slice(0, 300), mine.names, opp.names);
       return s.nameOk && s.mineSide === rd.mine_side;
     });
-    const photos = [form.get('photo'), mode === 'two_sets' ? form.get('photo2') : null];
-    if (!photos[0] || typeof photos[0] === 'string' || !photos[0].size) throw new HttpError(400, 'Lampirkan screenshot hasil pertandingan.', 'need_photo');
-    if (mode === 'two_sets' && (!photos[1] || typeof photos[1] === 'string' || !photos[1].size)) throw new HttpError(400, 'Lampirkan screenshot set 1 dan set 2.', 'need_photo');
+    const nPhotos = sets ? sets.length : 1;
+    const photos = [form.get('photo'), nPhotos >= 2 ? form.get('photo2') : null, nPhotos >= 3 ? form.get('photo3') : null];
+    const okFile = (f) => f && typeof f !== 'string' && f.size;
+    if (!okFile(photos[0])) throw new HttpError(400, 'Lampirkan screenshot hasil pertandingan.', 'need_photo');
+    for (let i = 1; i < nPhotos; i++) if (!okFile(photos[i])) throw new HttpError(400, `Lampirkan screenshot set ${i + 1}.`, 'need_photo');
     const id = uuid();
     const keys = [];
     for (const [i, ph] of photos.entries()) {
@@ -170,10 +177,10 @@ export async function handleReports(request, env, path) {
     const old = (await db.prepare("SELECT id FROM match_reports WHERE match_id = ? AND registrant_id = ? AND status = 'pending'").bind(match.id, reg.id).all()).results;
     if (old.length) { await purgeReportPhotos(env, db, `id IN (${old.map(() => '?').join(',')})`, ...old.map((o) => o.id)); await db.batch(old.map((o) => db.prepare('DELETE FROM match_reports WHERE id = ?').bind(o.id))); }
     await db.prepare(
-      `INSERT INTO match_reports (id, tournament_id, match_id, registrant_id, account_name, score_a, score_b, photo_key, photo2_key, status, pair_id, sets_json, room_no, ocr_json, edited, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`
-    ).bind(id, t.id, match.id, reg.id, reg.account_name, sa, sb, keys[0], keys[1], reg.pair_id, sets ? JSON.stringify(sets) : null, room,
-      JSON.stringify({ name_ok: nameOk, reads: readList.slice(0, 2).map((r) => ({ room: r.room || null, left: r.left ?? null, right: r.right ?? null, mine_side: r.mine_side || null })) }), edited ? 1 : 0, nowIso()).run();
+      `INSERT INTO match_reports (id, tournament_id, match_id, registrant_id, account_name, score_a, score_b, photo_key, photo2_key, photo3_key, status, pair_id, sets_json, room_no, ocr_json, edited, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`
+    ).bind(id, t.id, match.id, reg.id, reg.account_name, sa, sb, keys[0], keys[1], keys[2], reg.pair_id, sets ? JSON.stringify(sets) : null, room,
+      JSON.stringify({ name_ok: nameOk, reads: readList.slice(0, 3).map((r) => ({ room: r.room || null, left: r.left ?? null, right: r.right ?? null, mine_side: r.mine_side || null })) }), edited ? 1 : 0, nowIso()).run();
     await audit(db, { tournament_id: t.id, action: 'public.report', entity: 'ip', entity_id: ip, data: { report: id, match: match.id } });
     const auto = await tryAutoApprove(env, db, t, match);
     const rep = await db.prepare('SELECT * FROM match_reports WHERE id = ?').bind(id).first();
@@ -213,10 +220,10 @@ export async function handleReports(request, env, path) {
     return json({ ok: true, auto: bool(body.auto) });
   }
 
-  if ((m = path.match(/^\/api\/admin\/reports\/([0-9a-f-]{36})\/photo\/([12])$/)) && method === 'GET') {
+  if ((m = path.match(/^\/api\/admin\/reports\/([0-9a-f-]{36})\/photo\/([123])$/)) && method === 'GET') {
     await requireUser(db, request, 'operator');
-    const r = await db.prepare('SELECT photo_key, photo2_key FROM match_reports WHERE id = ?').bind(m[1]).first();
-    const key = r && (m[2] === '1' ? r.photo_key : r.photo2_key);
+    const r = await db.prepare('SELECT photo_key, photo2_key, photo3_key FROM match_reports WHERE id = ?').bind(m[1]).first();
+    const key = r && (m[2] === '1' ? r.photo_key : m[2] === '2' ? r.photo2_key : r.photo3_key);
     if (!key) throw new HttpError(404, 'Screenshot sudah dihapus atau tidak ada.', 'not_found');
     return getFileResponse(env, key);
   }

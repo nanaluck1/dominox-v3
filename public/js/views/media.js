@@ -7,7 +7,7 @@ import { certCanvas, parseRecipients, cleanSignature, roman } from '../cert.js';
 const LAST = 'dx3.mediaTid';
 
 // Perkecil gambar sebelum diunggah (hemat kuota & penyimpanan)
-async function shrink(file, max, type = 'image/jpeg') {
+export async function shrink(file, max, type = 'image/jpeg') {
   const url = URL.createObjectURL(file);
   try {
     const im = await loadImg(url); if (!im) throw new Error('Gambar tidak bisa dibaca.');

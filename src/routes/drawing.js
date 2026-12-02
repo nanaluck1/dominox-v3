@@ -64,8 +64,12 @@ export async function drawingState(db, t) {
     const dup = Object.entries(cnt).filter(([, n]) => n > 1).map(([k, n]) => ({ key: k.slice(2), n }));
     return dup.length ? { group: g.name, dup } : null;
   }).filter(Boolean);
+  // Ukuran grup tidak sama → peringkat 3 terbaik dihitung tanpa hasil melawan juru kunci grup besar
+  const sizes = groups.map((g) => pairs.filter((p) => p.group_id === g.id).length).filter((n) => n > 0);
+  const sizeCount = {}; sizes.forEach((n) => { sizeCount[n] = (sizeCount[n] || 0) + 1; });
+  const sizeWarn = Object.keys(sizeCount).length > 1 ? Object.entries(sizeCount).sort((a, b) => b[0] - a[0]).map(([n, c]) => ({ size: Number(n), groups: c })) : null;
   return {
-    sep, draw_status: t.draw_status, status: t.status, reg_open: !!t.reg_open, group_warn: groupWarn,
+    sep, draw_status: t.draw_status, status: t.status, reg_open: !!t.reg_open, group_warn: groupWarn, size_warn: sizeWarn,
     eligible_count: regs.filter(ok).length,
     unpaid: regs.filter((r) => !r.is_reserve && !ok(r)).map((r) => ({ id: r.id, nickname: r.nickname, account_name: r.account_name, fee_status: r.fee_status })),
     unpaired: regs.filter((r) => ok(r) && !r.pair_id).map((r) => ({ id: r.id, nickname: r.nickname, account_name: r.account_name, club: r.club, domicile: r.domicile })),

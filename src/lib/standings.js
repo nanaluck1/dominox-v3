@@ -55,28 +55,60 @@ export function computeStandings(pairs, matches) {
 
 // Tentukan siapa lolos ke babak gugur.
 // perGroup: jumlah lolos langsung per grup (bawaan 2).
-// koSize: jumlah tim babak gugur; bila lolos langsung kurang dari koSize, kekurangannya diambil dari
-// peringkat berikutnya (mis. peringkat 3) terbaik antar grup — dibandingkan dengan rata-rata poin per laga,
-// lalu rata-rata selisih skor, lalu rata-rata skor masuk.
-export function computeQualification(groups, { perGroup = 2, koSize = null } = {}) {
+// koSize: jumlah tim babak gugur; bila lolos langsung kurang, kekurangannya diambil dari peringkat berikutnya
+// (mis. peringkat 3) terbaik antar grup.
+// Grup beda ukuran: untuk grup yang lebih besar, hasil melawan tim paling bawah (juru kunci) TIDAK dihitung,
+// sehingga semua tim dibandingkan dari jumlah laga yang sama. Urutan: poin → selisih skor → skor masuk → undian panitia.
+// lot: daftar id pasangan pemenang undian panitia (bila ada hasil yang sama persis di batas lolos).
+export function computeQualification(groups, { perGroup = 2, koSize = null, lot = [] } = {}) {
+  const sizes = groups.map((g) => (g.pairs ? g.pairs.length : g.standings.length)).filter((n) => n > 0);
+  const minSize = sizes.length ? Math.min(...sizes) : 0;
+  const adj = {}; const dropped = [];
+  groups.forEach((g) => {
+    const size = g.pairs ? g.pairs.length : g.standings.length;
+    const k = Math.max(0, size - minSize);
+    if (!k || !g.matches || !g.pairs) { g.standings.forEach((r) => { adj[r.id] = { ...r, counted: r.played }; }); return; }
+    const bottom = new Set(g.standings.filter((r) => r.rank > size - k).map((r) => r.id));
+    dropped.push({ group: g.name, size, teams: g.standings.filter((r) => bottom.has(r.id)).map((r) => r.name) });
+    const sub = computeStandings(g.pairs.filter((p) => !bottom.has(p.id)), g.matches);
+    const byId = Object.fromEntries(sub.map((r) => [r.id, r]));
+    g.standings.forEach((r) => { const x = byId[r.id]; adj[r.id] = x ? { ...r, played: x.played, pts: x.pts, diff: x.diff, scored: x.scored, counted: x.played } : { ...r, counted: r.played }; });
+  });
+  const lotSet = new Set(lot || []);
+  const same = (a, b) => a.pts === b.pts && a.diff === b.diff && a.scored === b.scored;
+  const cmp = (a, b) => b.pts - a.pts || b.diff - a.diff || b.scored - a.scored
+    || (lotSet.has(b.id) ? 1 : 0) - (lotSet.has(a.id) ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'id');
+
   const direct = []; const candidates = [];
   groups.forEach((g) => {
     g.standings.forEach((r) => {
-      if (r.rank <= perGroup) direct.push({ ...r, group: g.name, how: 'direct' });
-      else if (r.rank === perGroup + 1) candidates.push({ ...r, group: g.name });
+      const x = { ...adj[r.id], group: g.name };
+      if (r.rank <= perGroup) direct.push({ ...x, how: 'direct' });
+      else if (r.rank === perGroup + 1) candidates.push(x);
     });
   });
   const need = koSize ? Math.max(0, koSize - direct.length) : 0;
-  const avg = (r, k) => (r.played ? r[k] / r.played : 0);
-  candidates.sort((a, b) => avg(b, 'pts') - avg(a, 'pts') || avg(b, 'diff') - avg(a, 'diff') || avg(b, 'scored') - avg(a, 'scored')
-    || String(a.name).localeCompare(String(b.name), 'id'));
+  candidates.sort(cmp);
+  // Hasil sama persis tepat di batas lolos → perlu undian panitia
+  let lotNeeded = null;
+  if (need > 0 && need < candidates.length && same(candidates[need - 1], candidates[need])) {
+    const pivot = candidates[need];
+    const tied = candidates.filter((c) => same(c, pivot));
+    const better = candidates.filter((c) => cmp(c, pivot) < 0 && !same(c, pivot)).length;
+    const slots = need - better;
+    const chosen = tied.filter((c) => lotSet.has(c.id));
+    if (chosen.length !== slots) lotNeeded = { slots, teams: tied.map((c) => ({ id: c.id, name: c.name, group: c.group })) };
+  }
   const best = candidates.slice(0, need).map((r) => ({ ...r, how: 'best' }));
+  // Urutan unggulan bagan: peringkat di grup, lalu angka yang sudah disetarakan
+  const seeded = [...direct, ...best].sort((a, b) => (a.rank || 99) - (b.rank || 99) || cmp(a, b));
   return {
     per_group: perGroup, ko_size: koSize, direct_count: direct.length, best_needed: need,
-    qualified: [...direct, ...best].map((r) => ({ id: r.id, name: r.name, group: r.group, rank: r.rank, how: r.how })),
+    uneven: dropped.length > 0, min_size: minSize, dropped, lot_needed: lotNeeded,
+    qualified: seeded.map((r) => ({ id: r.id, name: r.name, group: r.group, rank: r.rank, how: r.how, pts: r.pts, diff: r.diff, scored: r.scored, played: r.played })),
     best_candidates: candidates.map((r) => ({
-      id: r.id, name: r.name, group: r.group, played: r.played, pts: r.pts, diff: r.diff,
-      avg_pts: Math.round(avg(r, 'pts') * 100) / 100, qualified: best.some((b) => b.id === r.id),
+      id: r.id, name: r.name, group: r.group, played: r.counted, pts: r.pts, diff: r.diff, scored: r.scored,
+      qualified: best.some((b) => b.id === r.id), tied: !!(lotNeeded && lotNeeded.teams.some((t) => t.id === r.id)),
     })),
   };
 }

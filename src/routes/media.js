@@ -26,7 +26,7 @@ async function getT(db, id) {
 export async function handleMedia(request, env, path) {
   const db = env.DB;
   const method = request.method;
-  const m = path.match(/^\/api\/admin\/tournaments\/([0-9a-f-]{36})\/(logo|flyer|cert)(?:\/sig\/([12]))?$/);
+  const m = path.match(/^\/api\/admin\/tournaments\/([0-9a-f-]{36})\/(logo|flyer|cert|room-img)(?:\/sig\/([12]))?$/);
   if (!m) throw new HttpError(404, 'Alamat API tidak ditemukan.', 'not_found');
   const [, tid, kind, sigN] = m;
 
@@ -56,6 +56,26 @@ export async function handleMedia(request, env, path) {
     await db.prepare(`UPDATE tournaments SET ${col} = ?, updated_at = ? WHERE id = ?`).bind(key, nowIso(), t.id).run();
     if (t[col] && t[col] !== key) await removeFile(env, t[col]);
     await audit(db, { user_id: user.id, tournament_id: t.id, action: `${kind}.${key ? 'upload' : 'delete'}`, entity: 'tournament', entity_id: t.id });
+    return json({ ok: true, url: fileUrl(key) });
+  }
+
+  // Contoh screenshot setting kamar HGI (publik) — disimpan di online_json.room_img
+  if (kind === 'room-img') {
+    if (sigN || !['POST', 'DELETE'].includes(method)) throw new HttpError(405, 'Metode tidak didukung.', 'bad_method');
+    const on = parseJson(t.online_json); const old = on.room_img || null;
+    let key = null;
+    if (method === 'POST') {
+      const img = await readImage((await request.formData()).get('photo'));
+      key = await putImage(env, `pub/room/${t.id}-${Date.now()}.${img.ext}`, img);
+    }
+    on.room_img = key;
+    await db.prepare('UPDATE tournaments SET online_json = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(on), nowIso(), t.id).run();
+    // Gambar bisa dipakai bersama turnamen lain dalam satu seri: hapus file hanya bila tidak dipakai lagi
+    if (old && old !== key) {
+      const used = await db.prepare("SELECT COUNT(*) AS n FROM tournaments WHERE id <> ? AND online_json LIKE ?").bind(t.id, `%${old}%`).first();
+      if (!used || !used.n) await removeFile(env, old);
+    }
+    await audit(db, { user_id: user.id, tournament_id: t.id, action: `room_img.${key ? 'upload' : 'delete'}`, entity: 'tournament', entity_id: t.id });
     return json({ ok: true, url: fileUrl(key) });
   }
 

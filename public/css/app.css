@@ -404,3 +404,46 @@ details.psec[open] > .psec-h span{opacity:.85}
 body.public .card{margin:0}
 @media (min-width:600px){.hero-t{font-size:36px}.hero{padding:22px}}
 body.public .wrap > div:empty{display:none}
+.sets.sets3{grid-template-columns:1fr 50px 50px 50px}
+.sets input:disabled{background:#f3ece0;color:#b9ad9f}
+.mc-sets{text-align:center;font-size:12px;color:var(--muted);margin-top:2px}
+.bm-sets{display:block;font-size:10.5px;color:var(--muted);font-weight:600}
+.best-box{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:12px;background:#fffaf0}
+.best-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
+.best-h b{color:var(--red)}.best-h small{color:var(--muted);font-size:12px}
+.best-tbl{width:100%;border-collapse:collapse;font-size:13px}
+.best-tbl th{font-size:11px;color:var(--muted);text-align:left;padding:4px 5px;border-bottom:1px solid var(--line)}
+.best-tbl td{padding:6px 5px;border-bottom:1px solid #f0e6d3}
+.best-tbl th:nth-child(n+4),.best-tbl td:nth-child(n+4){text-align:center}
+.best-tbl tr.in td{background:#eef7f1}
+.best-tbl tr.tie td{background:#fff3d6}
+.tie-tag{background:var(--gold);color:var(--red-dark);border-radius:6px;padding:1px 5px;font-size:10px;font-weight:800}
+.lot-card{margin-top:12px;display:grid;gap:8px;border-color:var(--gold)}
+.tbl-wrap{overflow-x:auto}
+/* Setting kamar HGI (langkah 31) */
+.room-card{margin-top:12px;border:1px solid #cfe5d6;background:linear-gradient(180deg,#f2faf4,#fff);border-radius:14px;padding:12px 14px}
+.room-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.room-h b{color:#16683b;font-size:15px}
+.room-img-btn{font:inherit;font-size:12.5px;font-weight:700;border:1px solid #9fd0b0;background:#fff;color:#16683b;border-radius:999px;padding:5px 10px;cursor:pointer;white-space:nowrap}
+.room-path{font-size:12.5px;color:var(--muted);margin:4px 0 8px}
+.room-path b{color:var(--ink)}
+.room-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.room-list li{display:grid;grid-template-columns:22px 1fr;align-items:center;gap:0 6px;background:#fff;border:1px solid #e6efe8;border-radius:10px;padding:6px 8px}
+.room-list li i{grid-row:span 2;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:900;font-size:12px}
+.room-list li.on i{background:#1a8a4c;color:#fff}
+.room-list li.off i{background:#c8322f;color:#fff}
+.room-list li span{font-size:11px;color:var(--muted);font-weight:700;line-height:1.1}
+.room-list li b{font-size:13.5px;line-height:1.2}
+.room-list li.off b{color:#b3261e}
+.room-note{margin:8px 0 0;font-size:13px}
+.room-card.compact{padding:10px 12px}
+.room-card.compact .room-list{grid-template-columns:1fr 1fr}
+.room-card.compact .room-list li{padding:5px 6px;grid-template-columns:18px 1fr}
+.room-card.compact .room-list li i{width:18px;height:18px;font-size:10px}
+.room-card.compact .room-list li b{font-size:12px}
+.room-dlg{border:0;border-radius:14px;padding:10px;max-width:96vw;max-height:94vh;background:#111;display:grid;gap:8px;justify-items:center}
+.room-dlg::backdrop{background:rgba(0,0,0,.7)}
+.room-dlg img{max-width:92vw;max-height:80vh;border-radius:8px}
+.room-form{border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0;background:#fffaf0}
+.room-thumb{max-width:220px;border-radius:8px;border:1px solid var(--line);display:block;margin-bottom:6px}
+.room-fold{margin:0 0 8px}

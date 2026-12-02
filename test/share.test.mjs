@@ -40,6 +40,6 @@ test('teks klasemen, jadwal, bagan, juara, pengingat', () => {
   const ch = S.championsText(t, ko);
   assert.match(ch, /🥇 \*Juara 1\*: Andre \/ Kiki — \*Rp334\.000\*/);
   const rm = S.reminderText(t, { stage: 'group', deadline: '2026-12-14T16:59:00.000Z' });
-  assert.match(rm, /PENGINGAT FASE GRUP/); assert.match(rm, /Penghitung kartu: MATI/); assert.match(rm, /Wajib kirim screenshot hasil/); assert.equal(/Gardu/.test(rm), false, 'gardu tidak diwajibkan'); assert.match(rm, /otomatis \*WO ganda\*/);
+  assert.match(rm, /PENGINGAT FASE GRUP/); assert.match(rm, /Penghitung kartu: Tidak pakai/); assert.match(rm, /Auto main: Larang/); assert.match(rm, /Wajib kirim screenshot hasil/); assert.equal(/gardu_link|Join gardu|ID gardu/i.test(rm), false, 'gardu tidak diwajibkan'); assert.match(rm, /otomatis \*WO ganda\*/);
   assert.match(rm, /Senin, 14 Desember 2026, 23\.59 WIB/);
 });
