@@ -217,6 +217,7 @@ export async function renderTournamentForm(app, ctx, id) {
         <div class="field"><label for="f_gid">ID gardu</label><input id="f_gid" name="gardu_id" maxlength="30" value="${esc(on.gardu_id)}"></div>
         <div class="field"><label for="f_glink">Link join gardu</label><input id="f_glink" name="gardu_link" type="url" value="${esc(on.gardu_link)}"></div>
       </div>
+      <div class="field"><label for="f_cwa">No. WA panitia <small class="muted">(opsional)</small></label><input id="f_cwa" name="contact_wa" type="tel" inputmode="tel" maxlength="20" value="${esc(on.contact_wa || '')}" placeholder="08xx atau 628xx"><small>Tampil sebagai tombol <b>Chat WA</b> di tab Info halaman turnamen.</small></div>
       <div class="field"><label for="f_kowa">Link grup WA babak gugur</label><input id="f_kowa" name="ko_wa_link" type="url" value="${esc(on.ko_wa_link)}" placeholder="https://chat.whatsapp.com/…"><small>Hanya terlihat oleh peserta yang lolos.</small></div>
     </fieldset>
 

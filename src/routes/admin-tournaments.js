@@ -85,6 +85,13 @@ function readForm(body, existing) {
     })()),
     // Syarat peserta (mis. khusus member grup online PORDI Depok) — peserta wajib mencentang saat daftar
     eligibility: body.eligibility === undefined ? (exOnline.eligibility ?? '') : str(body.eligibility, { max: 120, label: 'Syarat peserta' }),
+    // No. WA panitia (tombol "Chat WA" di tab Info): disimpan sebagai angka saja, 62…
+    contact_wa: body.contact_wa === undefined ? (exOnline.contact_wa ?? '') : (() => {
+      let d = String(body.contact_wa || '').replace(/\D+/g, '');
+      if (d.startsWith('0')) d = '62' + d.slice(1);
+      if (d && (d.length < 9 || d.length > 15)) throw new HttpError(400, 'No. WA panitia tidak valid.', 'invalid');
+      return d;
+    })(),
     report_required: body.report_required === undefined ? (exOnline.report_required ?? true) : bool(body.report_required),
   };
   return {

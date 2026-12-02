@@ -1,7 +1,5 @@
 // /api/public/* — halaman publik & pendaftaran online (tanpa login)
 import { roomOf, roomText, ROOM_DEFAULT } from '../../public/js/room.js';
-
-const DEFAULT_ROOM_RULES = roomText(ROOM_DEFAULT);
 import { HttpError, json, readJson, str, uuid, nowIso } from '../lib/http.js';
 import { parseJson, oneOf } from '../lib/validate.js';
 import { feeOf, dueFrom, countMain, expireUnpaid } from '../lib/registration.js';
@@ -11,6 +9,10 @@ import { audit } from '../lib/audit.js';
 import { loadGroupStage } from './matches.js';
 import { maybeAutoKnockout } from './knockout.js';
 import { computeSeries, explainLines } from '../lib/series.js';
+import { roundName } from '../lib/knockout.js';
+
+const DEFAULT_ROOM_RULES = roomText(ROOM_DEFAULT);
+const DONE = ['finished', 'walkover', 'double_wo'];
 
 const PUBLIC_CACHE = {}; // data publik selalu terbaru (tanpa simpanan browser)
 
@@ -39,6 +41,8 @@ function publicTournament(t) {
     room_rules: on.room_rules ?? DEFAULT_ROOM_RULES, report_required: on.report_required ?? true,
     room: roomOf(on), room_img_url: on.room_img ? '/files/' + on.room_img : null,
     eligibility: on.eligibility || '',
+    contact_wa: on.contact_wa || '',
+    ko_deadlines_by_teams: on.ko_deadlines_by_teams || {},
     logo_url: t.organizer_logo_key ? '/files/' + t.organizer_logo_key : null,
     flyer_url: t.flyer_key ? '/files/' + t.flyer_key : null,
   };
@@ -84,8 +88,46 @@ async function ownView(db, reg, t) {
     room_rules: on.room_rules ?? DEFAULT_ROOM_RULES, report_required: on.report_required ?? true,
     room: roomOf(on), room_img_url: on.room_img ? '/files/' + on.room_img : null,
     pair: registered && reg.pair_id ? await pairInfo(db, reg) : null,
+    journey: await journeyOf(db, reg, t, on),
     tournament: { id: t.id, name: t.name, status: t.status },
   };
+}
+
+// Perjalanan peserta di turnamen: laga berikutnya, menunggu, tersingkir, juara (untuk kartu "Laga saya")
+async function journeyOf(db, reg, t, on) {
+  if (reg.dropped) return { state: 'dropped' };
+  if (reg.is_reserve) return { state: 'reserve' };
+  if (t.status === 'registration' || t.status === 'draft') return { state: 'registered' };
+  if (!reg.pair_id) return { state: t.status === 'completed' ? 'done' : 'wait_draw' };
+  const pid = reg.pair_id;
+  const ms = (await db.prepare('SELECT * FROM matches WHERE tournament_id = ? AND (pair_a = ? OR pair_b = ?) ORDER BY stage, round_no, match_no').bind(t.id, pid, pid).all()).results;
+  const sizes = Object.fromEntries((await db.prepare("SELECT round_no, COUNT(*) AS n FROM matches WHERE tournament_id = ? AND stage = 'ko' GROUP BY round_no").bind(t.id).all()).results.map((x) => [x.round_no, x.n * 2]));
+  const nameOf = (m) => (m.stage === 'group' ? `Fase grup · Putaran ${m.round_no}` : m.stage === 'third' ? 'Perebutan Juara 3' : roundName(sizes[m.round_no] || 2));
+  const ko = ms.filter((m) => m.stage !== 'group');
+  const grp = await db.prepare('SELECT g.wa_link FROM pairs p LEFT JOIN groups g ON g.id = p.group_id WHERE p.id = ?').bind(pid).first();
+  const waLink = ko.length ? (on.ko_wa_link || null) : (grp && grp.wa_link) || null;
+  const base = { pair_id: pid, wa_link: waLink };
+  const ready = ms.find((m) => m.status === 'ready' && m.pair_a && m.pair_b);
+  if (ready && t.status === 'ongoing') {
+    const oppId = ready.pair_a === pid ? ready.pair_b : ready.pair_a;
+    const opp = await db.prepare('SELECT name FROM pairs WHERE id = ?').bind(oppId).first();
+    const mode = ready.stage === 'group' ? t.group_mode : (t.ko_mode === 'bo3' ? 'bo3' : 'single');
+    return { ...base, state: 'play', next: { id: ready.id, stage: ready.stage, round_name: nameOf(ready), opp: opp ? opp.name : '?', deadline: ready.deadline, mode } };
+  }
+  const won = (m) => (m.winner === 'a' && m.pair_a === pid) || (m.winner === 'b' && m.pair_b === pid);
+  const third = ko.find((m) => m.stage === 'third');
+  const maxR = Math.max(0, ...Object.keys(sizes).map(Number));
+  const final = ko.find((m) => m.stage === 'ko' && m.round_no === maxR);
+  if (final && DONE.includes(final.status)) return { ...base, state: 'place', place: won(final) ? 1 : 2 };
+  if (third && DONE.includes(third.status)) return { ...base, state: 'place', place: won(third) ? 3 : 4 };
+  if (third || (final && !DONE.includes(final.status))) return { ...base, state: 'wait_opp', round_name: nameOf(third || final) };
+  const lost = ko.filter((m) => m.stage === 'ko' && DONE.includes(m.status) && !won(m)).pop();
+  if (lost) return { ...base, state: 'out', round_name: nameOf(lost) };
+  const waiting = ko.find((m) => m.status === 'waiting');
+  if (waiting) return { ...base, state: 'wait_opp', round_name: nameOf(waiting) };
+  if (t.draw_status === 'ko' && !ko.length) return { ...base, state: 'out_group' };
+  if (ms.length && ms.every((m) => DONE.includes(m.status))) return { ...base, state: t.status === 'completed' ? 'done' : 'wait_group' };
+  return { ...base, state: t.status === 'completed' ? 'done' : 'wait_draw' };
 }
 
 async function pairInfo(db, reg) {
@@ -178,7 +220,7 @@ export async function handlePublic(request, env, path) {
         standings: g.standings.map(strip),
         matches: g.matches.map((x) => ({
           round: x.round_no, no: x.match_no, a: x.pair_a, b: x.pair_b, status: x.status, winner: x.winner,
-          score_a: x.score_a, score_b: x.score_b, sets: x.sets, note: x.result_note, deadline: x.deadline,
+          score_a: x.score_a, score_b: x.score_b, sets: x.sets, note: x.result_note, deadline: x.deadline, finished_at: x.finished_at || null,
         })),
       })),
     });

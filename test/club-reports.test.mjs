@@ -224,3 +224,26 @@ test('default babak gugur 1 set', async () => {
   const { admin, tid } = await ongoing(4);
   assert.equal((await admin(`/api/admin/tournaments/${tid}`)).data.tournament.ko_mode, 'single');
 });
+
+test('kartu Laga saya: perjalanan peserta (journey)', async () => {
+  const { admin, pub, tid, regs } = await ongoing(8, { ko_size: 2, per_group: 1 });
+  const j = async (r) => (await pub(`/api/public/registrants/${r.id}?account=${r.account_name}`)).data.registrant.journey;
+  assert.equal((await j(regs[0])).state, 'wait_draw');
+  await admin(`/api/admin/tournaments/${tid}/drawing/pair`, { method: 'POST', body: {} });
+  await admin(`/api/admin/tournaments/${tid}/drawing/groups`, { method: 'POST', body: { count: 2 } });
+  await admin(`/api/admin/tournaments/${tid}/drawing/lock`, { method: 'POST', body: {} });
+  let x = await j(regs[0]);
+  assert.equal(x.state, 'play'); assert.match(x.next.round_name, /Fase grup/); assert.ok(x.next.opp); assert.equal(x.next.mode, 'single');
+  const g = (await admin(`/api/admin/tournaments/${tid}/matches`)).data;
+  for (const m of g.groups.flatMap((y) => y.matches)) await admin(`/api/admin/matches/${m.id}/result`, { method: 'POST', body: { type: 'score', score_a: 7, score_b: 3 } });
+  const states = await Promise.all(regs.map(j));
+  assert.equal(states.filter((s) => s.state === 'play').length, 4, '2 pasangan lolos ke final');
+  assert.equal(states.filter((s) => s.state === 'out_group').length, 4);
+  assert.equal(states.find((s) => s.state === 'play').next.round_name, 'Final');
+  const ko = (await admin(`/api/admin/tournaments/${tid}/knockout`)).data;
+  await admin(`/api/admin/matches/${ko.rounds[0].matches[0].id}/result`, { method: 'POST', body: { type: 'score', score_a: 7, score_b: 5 } });
+  const fin = await Promise.all(regs.map(j));
+  assert.deepEqual(fin.filter((s) => s.state === 'place').map((s) => s.place).sort(), [1, 1, 2, 2]);
+  const t = (await pub(`/api/public/tournaments/${tid}/registrants`)).data.tournament;
+  assert.equal(t.contact_wa, '');
+});

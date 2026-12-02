@@ -192,7 +192,7 @@ export async function loadKnockout(db, t) {
   const view = (m) => ({
     id: m.id, stage: m.stage, round: m.round_no, no: m.match_no, status: m.status, winner: m.winner,
     a: m.pair_a ? pair[m.pair_a] : null, b: m.pair_b ? pair[m.pair_b] : null,
-    score_a: m.score_a, score_b: m.score_b, sets: parseJson(m.sets_json, null), note: m.result_note, deadline: m.deadline, room_no: m.room_no, auto_ok: !!m.auto_ok,
+    score_a: m.score_a, score_b: m.score_b, sets: parseJson(m.sets_json, null), note: m.result_note, deadline: m.deadline, finished_at: m.finished_at || null, room_no: m.room_no, auto_ok: !!m.auto_ok,
   });
   const rounds = [];
   for (let r = 1; r <= R; r++) {

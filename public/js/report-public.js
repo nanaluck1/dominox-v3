@@ -113,3 +113,11 @@ function openDialog(m, mine, done, d = {}) {
   };
   dlg.showModal();
 }
+
+// Buka form lapor untuk satu laga (dari kartu "Laga saya" / tombol bawah)
+export async function openReportFor(mine, matchId, done) {
+  const d = await api(`/api/public/registrants/${mine.id}/matches?account=${encodeURIComponent(mine.account)}`);
+  const m = d.matches.find((x) => x.id === matchId);
+  if (!d.can_report || !m) { toast('Laga ini sudah ada hasilnya atau belum bisa dilaporkan.', 4500); return; }
+  openDialog(m, mine, done, d);
+}
