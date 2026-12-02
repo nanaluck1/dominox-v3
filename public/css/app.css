@@ -3,7 +3,12 @@
   --ink:#30262a; --muted:#7d6f64; --line:#e7d6b4; --bg:#f7f0e3; --card:#fffdf8;
   --ok:#1f6b4a; --err:#a1141f;
   --radius:14px;
+  color-scheme:light;
 }
+/* HP dengan mode gelap: paksa teks kolom isian gelap (kalau tidak, teks putih di kolom putih = tidak terlihat) */
+input,select,textarea{color:var(--ink);-webkit-text-fill-color:var(--ink);caret-color:var(--red)}
+input::placeholder,textarea::placeholder{color:#a3958a;-webkit-text-fill-color:#a3958a;opacity:1}
+input:disabled,select:disabled,textarea:disabled{color:#a3958a;-webkit-text-fill-color:#a3958a}
 *{box-sizing:border-box}
 html,body{margin:0}
 body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);min-height:100vh;display:flex;flex-direction:column;font-size:15px;line-height:1.45}
