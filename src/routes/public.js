@@ -10,6 +10,7 @@ import { loadGroupStage } from './matches.js';
 import { maybeAutoKnockout } from './knockout.js';
 import { computeSeries, explainLines } from '../lib/series.js';
 import { roundName } from '../lib/knockout.js';
+import { ensureClub, clubCounts } from '../lib/clubs.js';
 
 const DEFAULT_ROOM_RULES = roomText(ROOM_DEFAULT);
 const DONE = ['finished', 'walkover', 'double_wo'];
@@ -227,6 +228,15 @@ export async function handlePublic(request, env, path) {
   }
 
   // Daftar (perorangan)
+  // Daftar klub / gardu resmi untuk dropdown form daftar (klub baru tampil setelah disetujui panitia)
+  if (path === '/api/public/clubs' && method === 'GET') {
+    const counts = await clubCounts(db);
+    const rows = (await db.prepare("SELECT name, key FROM clubs WHERE status = 'approved'").all()).results;
+    const clubs = rows.map((r) => ({ name: r.name, n: (counts[r.key] || {}).n || 0 }))
+      .sort((x, y) => y.n - x.n || x.name.localeCompare(y.name, 'id'));
+    return json({ ok: true, clubs }, 200, PUBLIC_CACHE);
+  }
+
   if ((m = path.match(/^\/api\/public\/tournaments\/([0-9a-f-]{36})\/register$/)) && method === 'POST') {
     const t = await getTournament(db, m[1]);
     if (t.status !== 'registration' || !t.reg_open) throw new HttpError(409, 'Pendaftaran turnamen ini sudah ditutup.', 'closed');
@@ -239,14 +249,17 @@ export async function handlePublic(request, env, path) {
     else body = await readJson(request, 8 * 1024);
     const nickname = str(body.nickname, { max: 40, required: true, label: 'Nama panggilan' });
     const account = str(body.account_name, { max: 40, required: true, label: 'Nama akun HGI' }).replace(/\s+/g, ' ');
-    const domicile = str(body.domicile, { max: 60, required: true, label: 'Domisili' });
-    const club = cleanClub(body.club);
+    const domicile = str(body.domicile, { max: 60, label: 'Domisili' }) || null; // tidak ditanyakan lagi (langkah 37)
+    const noClub = ['1', 'true', 'on', true].includes(body.no_club);
+    const typed = noClub ? null : cleanClub(body.club);
+    if (!typed && !noClub) throw new HttpError(400, 'Pilih klub / gardu, atau pilih "Tidak punya klub".', 'need_club');
     const elig = parseJson(t.online_json).eligibility;
     if (elig && !['1', 'true', 'on', true].includes(body.eligible)) throw new HttpError(400, `Pendaftaran ${elig.charAt(0).toLowerCase() + elig.slice(1)}. Centang pernyataan bila Anda memenuhi syarat.`, 'not_eligible');
     await expireUnpaid(db, t);
     const dup = await db.prepare('SELECT id FROM registrants WHERE tournament_id = ? AND dropped = 0 AND lower(account_name) = ?')
       .bind(t.id, accountKey(account)).first();
     if (dup) throw new HttpError(409, `Akun HGI "${account}" sudah terdaftar di turnamen ini.`, 'duplicate');
+    const club = await ensureClub(db, typed); // klub baru → menunggu persetujuan panitia
     const fee = feeOf(t);
     const isReserve = t.reg_quota ? (await countMain(db, t.id)) >= t.reg_quota : false;
     // Bukti transfer boleh dilampirkan saat daftar (opsional). Tanpa bukti → "belum bayar" dengan batas waktu.

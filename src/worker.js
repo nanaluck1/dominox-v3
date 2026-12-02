@@ -7,6 +7,7 @@ import { handleAuth } from './routes/auth.js';
 import { handleAdminTournaments } from './routes/admin-tournaments.js';
 import { handleAdminSeries } from './routes/admin-series.js';
 import { handleAdminRegistrants } from './routes/admin-registrants.js';
+import { handleAdminClubs } from './routes/admin-clubs.js';
 import { handlePublic } from './routes/public.js';
 import { handlePublicDonations, handleAdminDonations, handlePublicFile } from './routes/donations.js';
 import { handleDrawing } from './routes/drawing.js';
@@ -39,7 +40,8 @@ async function handleApi(request, env, url) {
   if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/(reports|report-settings)$|reports\/)/.test(path)) return handleReports(request, env, path);
   if (path.startsWith('/api/public/')) return handlePublic(request, env, path);
   if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/(donations|donation-settings|qris|prize)|donations\/)/.test(path)) return handleAdminDonations(request, env, path);
-  if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/(registrants|clubs)$|registrants\/)/.test(path)) return handleAdminRegistrants(request, env, path);
+  if (/^\/api\/admin\/clubs(\/[0-9a-f-]+)?$/.test(path)) return handleAdminClubs(request, env, path);
+  if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/(registrants|clubs)$|registrants\/|club-hidden$)/.test(path)) return handleAdminRegistrants(request, env, path);
   if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/drawing|groups\/)/.test(path)) return handleDrawing(request, env, path);
   if (/^\/api\/admin\/(tournaments\/[0-9a-f-]{36}\/matches|matches\/)/.test(path)) return handleMatches(request, env, path);
   if (/^\/api\/admin\/tournaments\/[0-9a-f-]{36}\/(logo|flyer|cert|room-img)(\/|$)/.test(path)) return handleMedia(request, env, path);

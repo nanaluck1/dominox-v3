@@ -534,3 +534,90 @@ body.public.has-act .wrap{padding-bottom:96px}
 .latest{display:flex;flex-direction:column;gap:8px}
 .lt small{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.3px}
 #infoRoom .room-card{margin-top:0}
+/* ===== Langkah 35: beranda ===== */
+.home-k{font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted);margin:2px 2px -4px}
+.hero-t a::after{content:" ›";color:var(--gold)}
+.shortcuts{display:flex;flex-direction:column;gap:6px}
+.sc-k{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.3px;padding-left:2px}
+.sc-row{display:grid;gap:6px}
+.sc-row a{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 2px;min-height:44px;border-radius:12px;background:var(--card);border:1px solid var(--line);color:var(--red);text-decoration:none;box-shadow:0 2px 6px rgba(94,15,24,.05)}
+.sc-row a span{font-size:11.5px;font-weight:700;color:var(--ink)}
+.sc-row a:active{background:#fbf1d6}
+.btn.gold{background:var(--gold);color:#4a0b12}
+.lg-when{font-size:12.5px;font-weight:700;color:#8a5a00}
+.hm-card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 2px 10px rgba(94,15,24,.05)}
+.hm-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:11px 14px;border-bottom:2px solid var(--gold)}
+.hm-h b{color:var(--red);font-size:15px}.hm-h small{color:var(--muted);font-size:12px}
+.hm-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:10px 14px;font-size:13.5px;border-top:1px solid #f0e6d3;position:relative}
+.hm-h+.hm-row{border-top:0}
+.hm-row .r{text-align:right}
+.hm-row .w{font-weight:800}.hm-row .l{color:#8c7f73}
+.hm-row .sc{color:var(--red);white-space:nowrap}
+.hm-row.mine{background:#fff6dc;box-shadow:inset 4px 0 0 var(--gold)}
+.hm-tag{position:absolute;left:14px;top:-1px;font-size:9.5px;font-weight:800;color:#8a5a00}
+.hm-more{display:flex;justify-content:center;align-items:center;min-height:46px;border-top:1px solid #f0e6d3;background:#fbf5e9;font-weight:800;font-size:14px;text-decoration:none}
+.hm-pod{padding:10px 12px}
+.hm-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0}
+.hm-g{padding:8px 12px 10px;border-top:1px solid #f0e6d3}
+.hm-gn{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:2px}
+.hm-st{display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:13.5px;border-top:1px solid #f0e6d3}
+.hm-g .hm-st{padding:4px 0;border-top:0}
+.hm-h+.hm-st{border-top:0}
+.hm-st .no{width:18px;font-weight:800;color:var(--muted)}
+.hm-st .no.top{color:#8a5a00}
+.hm-st .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm-st.mine{background:#fff6dc;border-radius:6px}
+.hm-reg p{margin:10px 14px;font-size:14px}
+.hm-reg .btn{margin:0 14px 14px;width:calc(100% - 28px)}
+.hm-li{display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid #f0e6d3}
+.hm-li:first-child{border-top:0}
+.hm-lt{flex:1;min-width:0}
+.hm-lt a{text-decoration:none;color:var(--ink)}
+.hm-lt b{font-size:15px}
+.hm-lt small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.c-reg{color:#1d4e89;font-weight:700}.c-live{color:#1f6b3f;font-weight:700}.c-done{color:#8b6b3a;font-weight:700}
+.hm-go{font-weight:700;font-size:13.5px;text-decoration:none;white-space:nowrap}
+/* Langkah 37: saran klub di form daftar */
+.club-f{position:relative}
+.club-sug{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.club-sug:empty{display:none}
+.cs-it{font:inherit;font-size:13.5px;font-weight:600;padding:8px 12px;min-height:38px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+.cs-it.new{border-style:dashed;border-color:var(--gold);background:#fffaf0;color:#6b4600}
+.no-club{margin-top:6px}
+.club-f input:disabled{background:#f3ece0;color:#9a8c80}
+.club-f .no-club{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;cursor:pointer}
+.club-f .no-club input{width:18px;height:18px;min-height:0;padding:0;margin:0;flex:0 0 auto;accent-color:var(--red)}
+/* ===== Langkah 38: pilih klub / gardu ===== */
+.club-f .lbl{font-weight:700;font-size:14px}
+.cl-choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cl-choice button{font:inherit;min-height:48px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font-weight:700;font-size:14px;cursor:pointer}
+.cl-choice button[aria-checked=true]{border:2px solid var(--red);background:#fbedee;color:var(--red);font-weight:800}
+#clPick{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+#clPick[hidden]{display:none}
+.cl-sel{font:inherit;display:flex;justify-content:space-between;align-items:center;min-height:46px;padding:0 12px;border:2px solid var(--gold);border-radius:10px;background:#fff;color:var(--muted);text-align:left;cursor:pointer}
+.cl-sel.set{color:var(--ink);font-weight:700;border-color:var(--line)}
+.cl-sel b{color:var(--red)}
+.cl-panel{border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 8px 22px rgba(94,15,24,.14);overflow:hidden}
+.cl-panel[hidden]{display:none}
+.cl-panel input{font:inherit;width:calc(100% - 16px);box-sizing:border-box;margin:8px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fbf5e9;min-height:40px}
+.cl-list{max-height:260px;overflow-y:auto;border-top:1px solid #f0e6d3}
+.cl-it{font:inherit;width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:0;border-top:1px solid #f0e6d3;background:#fff;text-align:left;cursor:pointer;color:var(--ink)}
+.cl-it:first-child{border-top:0}
+.cl-it.on,.cl-it:hover{background:#fff6dc;font-weight:700}
+.cl-it small{color:var(--muted);font-size:12px;white-space:nowrap}
+.cl-empty{padding:10px 14px;margin:0}
+.cl-new-btn{font:inherit;width:100%;min-height:46px;padding:0 14px;border:0;border-top:2px solid var(--line);background:#fbf5e9;color:var(--red);font-weight:700;text-align:left;cursor:pointer}
+.cl-new{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:12px;background:#fbf5e9;border:1px dashed #d9c39a}
+.cl-new[hidden]{display:none}
+.cl-new label{font-weight:700;font-size:13.5px}
+.cl-new input{font:inherit;padding:10px 12px;min-height:44px;border:2px solid var(--gold);border-radius:10px;background:#fff}
+.cl-sim{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:10px;background:#fff6dc;border:1px solid #f0d58f;font-size:13.5px}
+.cl-sim .btn{width:100%;justify-content:space-between;display:flex;align-items:center}
+.cl-sim .btn small{opacity:.8;font-weight:600}
+.cl-p{padding:12px 0;border-top:1px solid #f0e6d3;display:flex;flex-direction:column;gap:6px}
+.cl-p small{display:block}
+.cl-mirip{font-size:12.5px;color:#8a5a00}
+.cl-pend{border:2px solid var(--gold)}
+.cl-ok li{align-items:center}
+.cl-act{display:flex;gap:8px;flex-shrink:0}
+.cl-p .t-actions{flex-wrap:wrap}.cl-p [data-mergesel]{flex:1 1 100%;min-height:40px}

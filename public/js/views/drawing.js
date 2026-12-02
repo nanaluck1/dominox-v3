@@ -4,8 +4,8 @@ import { $, esc, toast, fmtDate, loading } from '../ui.js';
 import { openShare } from '../share.js';
 
 const STEP = { none: 1, paired: 2, grouped: 3, locked: 4, ko: 4 };
-const SEP = { club: 'Klub saja', club_dom: 'Klub; bila kosong pakai domisili', none: 'Tidak dipisah (acak murni)' };
-const SEP_HINT = { club: 'dari klub yang sama', club_dom: 'dari klub yang sama (atau domisili sama bila klub kosong)', none: '— (tidak ada pemisahan)' };
+const SEP = { club: 'Pisahkan klub / gardu yang sama', none: 'Tidak dipisah (acak murni)' };
+const SEP_HINT = { club: 'dari klub / gardu yang sama', club_dom: 'dari klub / gardu yang sama', none: '— (tidak ada pemisahan)' };
 
 export async function renderDrawing(app, ctx, tid) {
   loading(app);
@@ -46,7 +46,7 @@ function draw(app, ctx, tid, usable, s) {
     <div class="page-head"><h2 class="h2">1. Pasangan <small class="muted">${s.pairs.length} pasangan</small></h2>
       ${A && !locked ? `<button type="button" class="btn sm" id="btnPair">${s.pairs.length ? '🔀 Acak ulang semua' : '🔀 Acak pasangan'}</button>` : ''}</div>
     ${A && !locked ? `<div class="field row-inline"><label for="drSep" class="small"><b>Pisahkan berdasarkan</b></label>
-      <select id="drSep" class="inline-sel">${Object.entries(SEP).map(([k, l]) => `<option value="${k}"${k === s.sep ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <select id="drSep" class="inline-sel">${Object.entries(SEP).map(([k, l]) => `<option value="${k}"${k === (s.sep === 'club_dom' ? 'club' : s.sep) ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <p class="small muted">Pemain ${SEP_HINT[s.sep]} diusahakan tidak dipasangkan &amp; disebar ke grup berbeda.</p>` : ''}
     <p class="small muted">Diacak dari <b>${s.eligible_count}</b> pemain utama${s.unpaid.length ? ' yang sudah lunas' : ''}.</p>
     ${s.unpaid.length ? `<div class="note"><b>${s.unpaid.length} pemain utama belum lunas</b> tidak ikut diacak: ${s.unpaid.map((r) => esc(r.nickname)).join(', ')}. Tandai lunas/gratis di menu Pendaftar, atau jadikan cadangan.</div>` : ''}
@@ -54,7 +54,7 @@ function draw(app, ctx, tid, usable, s) {
     ${A && step < 3 && s.unpaired.length >= 2 ? `
       <details class="fold"${s.pairs.some((p) => p.manual) ? ' open' : ''}><summary>✋ Atur pasangan manual</summary>
         <p class="small muted">Ketuk 2 pemain untuk dijadikan satu pasangan. Sisanya bisa diacak dengan tombol di bawah.</p>
-        <div class="pick-grid" id="manList">${s.unpaired.map((r) => `<button type="button" class="pl" data-man="${r.id}">${esc(r.nickname)}<small>${esc(r.club || r.domicile || r.account_name)}</small></button>`).join('')}</div>
+        <div class="pick-grid" id="manList">${s.unpaired.map((r) => `<button type="button" class="pl" data-man="${r.id}">${esc(r.nickname)}<small>${esc(r.club || 'tanpa klub')}</small></button>`).join('')}</div>
         ${s.pairs.length ? '<div class="t-actions"><button type="button" class="btn sm" id="btnPairRest">🔀 Acak sisa pemain (pasangan manual tetap)</button></div>' : ''}
       </details>` : ''}
     ${s.pairs.length && step < 3 ? `

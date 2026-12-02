@@ -11,6 +11,7 @@ import { renderDonations } from './views/donations.js';
 import { renderDrawing } from './views/drawing.js';
 import { renderScores } from './views/scores.js';
 import { renderKnockout } from './views/knockout.js';
+import { renderClubs } from './views/clubs.js';
 
 const app = $('app');
 const ROLE_LABEL = { super_admin: 'Super Admin', admin: 'Admin', operator: 'Operator' };
@@ -21,6 +22,7 @@ const NAV = [
   { hash: '#/', label: 'Beranda', match: /^#\/$/ },
   { hash: '#/turnamen', label: 'Turnamen', match: /^#\/turnamen/ },
   { hash: '#/pendaftar', label: 'Pendaftar', match: /^#\/pendaftar/ },
+  { hash: '#/klub', label: 'Klub / Gardu', match: /^#\/klub/ },
   { hash: '#/drawing', label: 'Drawing', match: /^#\/drawing/ },
   { hash: '#/skor', label: 'Fase Grup', match: /^#\/skor/ },
   { hash: '#/gugur', label: 'Babak Gugur', match: /^#\/gugur/ },
@@ -157,6 +159,7 @@ async function route() {
     else if ((m = hash.match(/^#\/turnamen\/([0-9a-f-]{36})$/))) await renderTournamentForm(app, c, m[1]);
     else if (hash === '#/pendaftar') await renderRegistrants(app, c, null);
     else if ((m = hash.match(/^#\/pendaftar\/([0-9a-f-]{36})$/))) await renderRegistrants(app, c, m[1]);
+    else if (hash === '#/klub') await renderClubs(app, c);
     else if (hash === '#/drawing') await renderDrawing(app, c, null);
     else if ((m = hash.match(/^#\/drawing\/([0-9a-f-]{36})$/))) await renderDrawing(app, c, m[1]);
     else if (hash === '#/skor') await renderScores(app, c, null);

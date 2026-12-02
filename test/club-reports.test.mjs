@@ -247,3 +247,42 @@ test('kartu Laga saya: perjalanan peserta (journey)', async () => {
   const t = (await pub(`/api/public/tournaments/${tid}/registrants`)).data.tournament;
   assert.equal(t.contact_wa, '');
 });
+
+test('klub/gardu: wajib pilih (atau Tidak punya klub), klub baru menunggu persetujuan, gabung & ubah nama', async () => {
+  const env = await makeEnv();
+  const admin = client(env); await admin.login('admin@x.com');
+  const tid = (await admin('/api/admin/tournaments', { method: 'POST', body: { name: 'K' } })).data.tournament.id;
+  await admin(`/api/admin/tournaments/${tid}/status`, { method: 'POST', body: { status: 'registration' } });
+  assert.equal((await admin('/api/admin/clubs', { method: 'POST', body: { name: 'PCC Depok' } })).status, 201);
+  await admin('/api/admin/clubs', { method: 'POST', body: { name: 'PCC Cinere' } });
+  const pub = client(env);
+  let r = await pub(`/api/public/tournaments/${tid}/register`, { method: 'POST', body: { nickname: 'A', account_name: 'a1', strictClub: 1 } });
+  assert.equal(r.status, 400); assert.equal(r.data.code, 'need_club');
+  r = await pub(`/api/public/tournaments/${tid}/register`, { method: 'POST', body: { nickname: 'A', account_name: 'a1', club: 'pcc  depok' } });
+  assert.equal(r.status, 201); assert.equal(r.data.registrant.club, 'PCC Depok', 'nama baku dari daftar resmi'); assert.equal(r.data.registrant.domicile, null);
+  r = await pub(`/api/public/tournaments/${tid}/register`, { method: 'POST', body: { nickname: 'B', account_name: 'b1', club: 'PCC Dpk' } });
+  assert.equal(r.data.registrant.club, 'PCC Dpk');
+  await pub(`/api/public/tournaments/${tid}/register`, { method: 'POST', body: { nickname: 'C', account_name: 'c1', club: 'Gardu Cimanggis' } });
+  r = await pub(`/api/public/tournaments/${tid}/register`, { method: 'POST', body: { nickname: 'D', account_name: 'd1', no_club: '1' } });
+  assert.equal(r.data.registrant.club, null);
+  r = await pub('/api/public/clubs');
+  assert.deepEqual(r.data.clubs.map((c) => c.name), ['PCC Depok', 'PCC Cinere'], 'klub baru belum tampil sebelum disetujui');
+  let ad = (await admin('/api/admin/clubs')).data;
+  assert.deepEqual(ad.pending.map((p) => p.name).sort(), ['Gardu Cimanggis', 'PCC Dpk']);
+  const dpk = ad.pending.find((p) => p.name === 'PCC Dpk');
+  assert.equal(dpk.similar[0].name, 'PCC Depok'); assert.equal(dpk.regs[0].account_name, 'b1');
+  r = await admin(`/api/admin/clubs/${dpk.id}`, { method: 'POST', body: { action: 'merge', into: dpk.similar[0].id } });
+  assert.equal(r.data.moved, 1);
+  const gc = ad.pending.find((p) => p.name === 'Gardu Cimanggis');
+  await admin(`/api/admin/clubs/${gc.id}`, { method: 'POST', body: { action: 'approve' } });
+  ad = (await admin('/api/admin/clubs')).data;
+  assert.equal(ad.pending.length, 0);
+  assert.equal(ad.approved.find((c) => c.name === 'PCC Depok').n, 2, 'B ikut pindah ke PCC Depok');
+  // Ubah nama: data pendaftar ikut
+  const cim = ad.approved.find((c) => c.name === 'Gardu Cimanggis');
+  await admin(`/api/admin/clubs/${cim.id}`, { method: 'POST', body: { action: 'rename', name: 'Gardu Cimanggis Raya' } });
+  const regs = (await admin(`/api/admin/tournaments/${tid}/registrants`)).data.registrants;
+  assert.equal(regs.find((x) => x.account_name === 'c1').club, 'Gardu Cimanggis Raya');
+  assert.equal((await admin(`/api/admin/clubs/${cim.id}`, { method: 'POST', body: { action: 'rename', name: 'pcc depok' } })).status, 409);
+  assert.deepEqual((await pub('/api/public/clubs')).data.clubs.map((c) => c.name), ['PCC Depok', 'Gardu Cimanggis Raya', 'PCC Cinere']);
+});

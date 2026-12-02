@@ -23,6 +23,9 @@ export async function makeEnv() {
 export function client(env) {
   let cookie = '';
   async function call(path, { method = 'GET', body, form } = {}) {
+    // Klub wajib sejak langkah 37: tes lama tanpa klub dianggap memilih "Tanpa klub"
+    if (/\/register$/.test(path) && body && !form && body.club === undefined && body.no_club === undefined && !body.strictClub) body = { ...body, no_club: '1' };
+    if (body && body.strictClub) { body = { ...body }; delete body.strictClub; }
     // Daftar: kirim multipart + bukti transfer (seperti form publik), kecuali noProof
     if (/\/register$/.test(path) && body && !form && !body.noProof) {
       form = new FormData();

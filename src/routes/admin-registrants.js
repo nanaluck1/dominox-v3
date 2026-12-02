@@ -8,6 +8,7 @@ import { audit } from '../lib/audit.js';
 import { paidAmount, feeExtraStmts } from '../lib/fee-extra.js';
 import { cleanClub } from './public.js';
 import { norm } from '../lib/separate.js';
+import { ensureClub } from '../lib/clubs.js';
 
 const accountKey = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -45,7 +46,7 @@ export async function handleAdminRegistrants(request, env, path) {
     const nickname = str(body.nickname, { max: 40, required: true, label: 'Nama panggilan' });
     const account = str(body.account_name, { max: 40, required: true, label: 'Nama akun HGI' }).replace(/\s+/g, ' ');
     const domicile = str(body.domicile, { max: 60, label: 'Domisili' }) || null;
-    const club = cleanClub(body.club);
+    const club = await ensureClub(db, cleanClub(body.club), { userId: user.id });
     const place = oneOf(body.place, ['auto', 'main', 'reserve'], { label: 'Posisi', fallback: 'auto' });
     const fee = feeOf(t);
     const pay = fee.on ? oneOf(body.pay, ['unpaid', 'cash', 'transfer', 'waived'], { label: 'Pembayaran', fallback: 'unpaid' }) : 'none';
@@ -86,6 +87,23 @@ export async function handleAdminRegistrants(request, env, path) {
     if (rows.length) await db.batch(rows.map((r) => db.prepare('UPDATE registrants SET club = ? WHERE id = ?').bind(to, r.id)));
     await audit(db, { user_id: user.id, tournament_id: t.id, action: 'registrant.clubs', entity: 'tournament', entity_id: t.id, data: { from: [...from], to, n: rows.length } });
     return json({ ok: true, changed: rows.length });
+  }
+
+  // Saran klub di form daftar: daftar yang disembunyikan & sembunyikan/tampilkan satu nama
+  if (path === '/api/admin/club-hidden' && method === 'GET') {
+    await requireUser(db, request, 'operator');
+    return json({ ok: true, hidden: (await db.prepare('SELECT key, name FROM club_hidden ORDER BY name').all()).results });
+  }
+  if (path === '/api/admin/club-hidden' && method === 'PUT') {
+    const user = await requireUser(db, request, 'admin');
+    const body = await readJson(request);
+    const name = cleanClub(body.name);
+    if (!name) throw new HttpError(400, 'Nama klub kosong.', 'invalid');
+    const key = name.toLowerCase();
+    if (body.hidden === false) await db.prepare('DELETE FROM club_hidden WHERE key = ?').bind(key).run();
+    else await db.prepare('INSERT OR REPLACE INTO club_hidden (key, name, hidden_by, hidden_at) VALUES (?, ?, ?, ?)').bind(key, name, user.id, nowIso()).run();
+    await audit(db, { user_id: user.id, action: body.hidden === false ? 'club.unhide' : 'club.hide', entity: 'club', entity_id: key });
+    return json({ ok: true });
   }
 
   // Bukti transfer (hanya admin/operator yang login)
@@ -162,7 +180,7 @@ export async function handleAdminRegistrants(request, env, path) {
         if (dup) throw new HttpError(409, `Akun HGI "${account}" sudah dipakai pendaftar lain di turnamen ini.`, 'duplicate');
         const changedAcc = accountKey(account) !== accountKey(reg.account_name);
         sql = 'UPDATE registrants SET nickname = ?, account_name = ?, account_prev = ?, domicile = ?, club = ? WHERE id = ?';
-        args = [nickname, account, changedAcc ? reg.account_name : reg.account_prev, str(body.domicile, { max: 60, label: 'Domisili' }) || null, cleanClub(body.club), reg.id];
+        args = [nickname, account, changedAcc ? reg.account_name : reg.account_prev, body.domicile === undefined ? reg.domicile : (str(body.domicile, { max: 60, label: 'Domisili' }) || null), await ensureClub(db, cleanClub(body.club), { userId: user.id }), reg.id];
         if (reg.pair_id && nickname !== reg.nickname) { // nama pasangan ikut diperbarui
           const p = await db.prepare('SELECT reg1_id, reg2_id FROM pairs WHERE id = ?').bind(reg.pair_id).first();
           const other = await db.prepare('SELECT nickname FROM registrants WHERE id = ?').bind(p.reg1_id === reg.id ? p.reg2_id : p.reg1_id).first();
@@ -173,7 +191,7 @@ export async function handleAdminRegistrants(request, env, path) {
         break;
       }
       case 'set_club':
-        sql = 'UPDATE registrants SET club = ? WHERE id = ?'; args = [cleanClub(body.club), reg.id];
+        sql = 'UPDATE registrants SET club = ? WHERE id = ?'; args = [await ensureClub(db, cleanClub(body.club), { userId: user.id }), reg.id];
         break;
       case 'restore': // pulihkan pendaftar yang gugur/kedaluwarsa (masuk sebagai cadangan)
         sql = "UPDATE registrants SET dropped = 0, is_reserve = 1, fee_status = 'none', fee_due = NULL WHERE id = ?"; args = [reg.id];

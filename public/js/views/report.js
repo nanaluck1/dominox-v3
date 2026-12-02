@@ -90,8 +90,8 @@ function reportHtml(d, tid) {
       ${d.series_points.map((x) => `<tr><td>${esc(x.name)} <span class="muted">${esc(x.accounts.join(' / '))}</span></td><td>${esc(x.place)}</td><td class="n">+${x.points}</td><td class="n">${x.season_pts} (#${x.season_rank})</td></tr>`).join('')}</table></div>`);
   }
   // Lampiran
-  H.push(`<h2>Lampiran 1 · Peserta (${d.registrants.length})</h2><table><tr><th class="c">No</th><th>Nama</th><th>Akun HGI</th><th>Klub</th><th>Domisili</th><th>Status</th>${d.fee ? '<th>Biaya</th>' : ''}<th>Pasangan</th></tr>
-    ${d.registrants.map((r, i) => `<tr><td class="c">${i + 1}</td><td>${esc(r.nickname)}</td><td>${esc(r.account_name)}</td><td>${esc(r.club || '')}</td><td>${esc(r.domicile || '')}</td><td>${esc(r.status)}</td>${d.fee ? `<td>${esc(FEE[r.fee_status] || r.fee_status)}${r.fee_method ? ' · ' + esc(r.fee_method) : ''}</td>` : ''}<td>${esc(r.pair || '')}</td></tr>`).join('')}</table>`);
+  H.push(`<h2>Lampiran 1 · Peserta (${d.registrants.length})</h2><table><tr><th class="c">No</th><th>Nama</th><th>Akun HGI</th><th>Klub / Gardu</th><th>Status</th>${d.fee ? '<th>Biaya</th>' : ''}<th>Pasangan</th></tr>
+    ${d.registrants.map((r, i) => `<tr><td class="c">${i + 1}</td><td>${esc(r.nickname)}</td><td>${esc(r.account_name)}</td><td>${esc(r.club || '—')}</td><td>${esc(r.status)}</td>${d.fee ? `<td>${esc(FEE[r.fee_status] || r.fee_status)}${r.fee_method ? ' · ' + esc(r.fee_method) : ''}</td>` : ''}<td>${esc(r.pair || '')}</td></tr>`).join('')}</table>`);
   if (d.donations.confirmed.length) {
     H.push(`<h2>Lampiran 2 · Donatur terverifikasi</h2><table><tr><th class="c">No</th><th>Nama</th><th>Metode</th><th class="n">Jumlah</th></tr>
       ${d.donations.confirmed.map((x, i) => `<tr><td class="c">${i + 1}</td><td>${esc(x.name)}</td><td>${esc(x.method || '')}${x.from_fee ? ' · lewat biaya daftar' : ''}</td><td class="n">${esc(rupiah(x.amount))}</td></tr>`).join('')}
@@ -113,8 +113,8 @@ function csv(d) {
   row('KEUANGAN'); if (d.fee) row('Biaya daftar', d.fee.total); row('Donasi terverifikasi', d.prize.total);
   d.prize.deductions.forEach((x) => row('- ' + x.label, x.amount)); row('Dana hadiah', d.prize.net); d.prize.items.forEach((i) => row(i.label, i.amount)); row('Sisa', d.prize.rest); row('');
   if (d.groups) { row('KLASEMEN GRUP'); row('Grup', '#', 'Pasangan', 'Main', 'Menang', 'Seri', 'Kalah', 'Selisih', 'Poin'); d.groups.list.forEach((g) => g.standings.forEach((r) => row(g.name, r.rank, r.name, r.played, r.won, r.drawn || 0, r.lost, r.diff, r.pts))); row(''); }
-  row('PESERTA'); row('No', 'Nama', 'Akun HGI', 'Klub', 'Domisili', 'Status', 'Biaya', 'Pasangan');
-  d.registrants.forEach((r, i) => row(i + 1, r.nickname, r.account_name, r.club, r.domicile, r.status, FEE[r.fee_status] || r.fee_status, r.pair)); row('');
+  row('PESERTA'); row('No', 'Nama', 'Akun HGI', 'Klub / Gardu', 'Status', 'Biaya', 'Pasangan');
+  d.registrants.forEach((r, i) => row(i + 1, r.nickname, r.account_name, r.club || '', r.status, FEE[r.fee_status] || r.fee_status, r.pair)); row('');
   row('DONATUR'); row('No', 'Nama', 'Metode', 'Jumlah'); d.donations.confirmed.forEach((x, i) => row(i + 1, x.name, x.method, x.amount));
   return '﻿' + L.join('\r\n');
 }

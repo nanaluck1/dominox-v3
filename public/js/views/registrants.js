@@ -25,7 +25,7 @@ export async function renderRegistrants(app, ctx, tid) {
   <section class="page-head"><h1>Pendaftar</h1></section>
   <div class="field"><label for="rgT">Turnamen</label><select id="rgT">${usable.map((t) => `<option value="${t.id}"${t.id === tid ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></div>
   <div id="rgSum" class="sum-row"></div>
-  <div class="t-actions"><button type="button" class="btn sm" id="rgAddBtn">＋ Daftarkan peserta</button>${ctx.isAdmin ? '<button type="button" class="btn sm alt" id="rgClubs">🏷️ Rapikan klub</button>' : ''}<button type="button" class="btn sm ok" id="rgShare">📲 Bagikan daftar peserta</button></div>
+  <div class="t-actions"><button type="button" class="btn sm" id="rgAddBtn">＋ Daftarkan peserta</button>${ctx.isAdmin ? '<a class="btn sm alt" href="#/klub">Klub / Gardu</a>' : ''}<button type="button" class="btn sm ok" id="rgShare">📲 Bagikan daftar peserta</button></div>
   <form id="rgAdd" class="card form" novalidate hidden></form>
   <div class="toolbar">
     <input id="rgQ" type="search" placeholder="Cari nama / akun HGI / domisili…" autocomplete="off">
@@ -38,7 +38,6 @@ export async function renderRegistrants(app, ctx, tid) {
   const load = async () => { data = await api(`/api/admin/tournaments/${tid}/registrants`); draw(); };
   const tName = (usable.find((t) => t.id === tid) || {}).name || '';
   $('rgShare').onclick = () => openShare(tid, { kind: 'peserta' });
-  if ($('rgClubs')) $('rgClubs').onclick = () => clubDialog(data, tid, load);
   $('rgAddBtn').onclick = () => {
     const f = $('rgAdd'); f.hidden = !f.hidden; if (f.hidden) return;
     const fee = data.fee;
@@ -48,11 +47,8 @@ export async function renderRegistrants(app, ctx, tid) {
         <div class="field"><label for="adN">Nama panggilan *</label><input id="adN" name="nickname" maxlength="40" required></div>
         <div class="field"><label for="adA">Akun HGI *</label><input id="adA" name="account_name" maxlength="40" required autocapitalize="off"></div>
       </div>
-      <div class="row2">
-        <div class="field"><label for="adD">Domisili</label><input id="adD" name="domicile" maxlength="60"></div>
-        <div class="field"><label for="adC">Klub</label><input id="adC" name="club" maxlength="60" list="clubList"></div>
-      </div>
-      <datalist id="clubList">${[...new Set(data.registrants.map((r) => r.club).filter(Boolean))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+      <div class="field"><label for="adC">Klub / Gardu <small class="muted">(kosong = tanpa klub)</small></label><input id="adC" name="club" maxlength="60" list="clubList" autocomplete="off"></div>
+      <datalist id="clubList"></datalist>
       <div class="row2">
         <div class="field"><label for="adP">Posisi</label><select id="adP" name="place"><option value="auto">Otomatis (sesuai kuota)</option><option value="main">Pemain utama</option><option value="reserve">Cadangan</option></select></div>
       </div>
@@ -64,6 +60,7 @@ export async function renderRegistrants(app, ctx, tid) {
       <div class="form-actions"><button class="btn" type="submit">Daftarkan</button><button class="btn alt" type="button" id="adX">Batal</button></div>`;
     const amtInfo = () => { if (!$('adAmt')) return; const x = Number($('adAmt').value) - fee.amount; $('adAmtInfo').textContent = x > 0 ? `${rupiah(fee.amount)} biaya daftar + ${rupiah(x)} donasi hadiah` : x < 0 ? `Minimal ${rupiah(fee.amount)}` : ''; };
     if ($('adPay')) { $('adPay').onchange = () => { $('adAmtF').hidden = !['cash', 'transfer'].includes($('adPay').value); }; $('adAmt').oninput = amtInfo; }
+    api('/api/public/clubs').then((x) => { if ($('clubList')) $('clubList').innerHTML = x.clubs.map((c) => `<option value="${esc(c.name)}">`).join(''); }).catch(() => {});
     $('adX').onclick = () => { f.hidden = true; };
     f.onsubmit = async (e) => {
       e.preventDefault();
@@ -89,7 +86,7 @@ export async function renderRegistrants(app, ctx, tid) {
       ${data.fee.on ? `<div><b>${cnt('paid') + cnt('waived')}</b><span>Lunas</span></div><div><b>${cnt('claimed')}</b><span>Cek bukti</span></div><div><b>${cnt('unpaid')}</b><span>Belum bayar</span></div>
       <div><b>${esc(rupiah((cnt('paid')) * data.fee.amount))}</b><span>Biaya terkumpul</span></div>` : ''}`;
     const q = $('rgQ').value.trim().toLowerCase();
-    let rows = rs.filter((r) => !q || [r.nickname, r.account_name, r.domicile, r.club].some((v) => String(v || '').toLowerCase().includes(q)));
+    let rows = rs.filter((r) => !q || [r.nickname, r.account_name, r.club].some((v) => String(v || '').toLowerCase().includes(q)));
     rows = rows.filter((r) => ({
       all: true, main: !r.is_reserve && !r.dropped, reserve: r.is_reserve && !r.dropped,
       claimed: r.fee_status === 'claimed' && !r.dropped, unpaid: r.fee_status === 'unpaid' && !r.dropped, dropped: r.dropped,
@@ -168,7 +165,7 @@ function row(r, no, data, ctx) {
     <div class="rg-no">${esc(no)}</div>
     <div class="rg-main">
       <div class="rg-name"><b>${esc(r.nickname)}</b> <span class="muted">${esc(r.account_name)}</span></div>
-      <div class="small muted">${r.club ? `<b>${esc(r.club)}</b> · ` : ''}${esc(r.domicile || '')} · daftar ${esc(fmtDate(r.created_at))}</div>
+      <div class="small muted">${r.club ? `<b>${esc(r.club)}</b>` : 'Tanpa klub'} · daftar ${esc(fmtDate(r.created_at))}</div>
       <div class="rg-tags">${r.by_admin ? '<span class="status st-draft">didaftarkan admin</span>' : ''}${r.is_reserve && !r.dropped ? '<span class="status st-done">Cadangan</span>' : ''}${r.dropped ? '<span class="status st-draft">Gugur</span>' : ''}${data.fee.on && f.t ? `<span class="status ${f.c}">${esc(f.t)}${r.fee_method ? ' · ' + esc(r.fee_method) : ''}</span>` : ''}${due}${note}${r.fee_paid_amount && ['claimed', 'paid'].includes(r.fee_status) ? `<small>${r.fee_status === 'claimed' ? 'Mengaku bayar' : 'Dibayar'} <b>${esc(rupiah(r.fee_paid_amount))}</b>${r.fee_paid_amount > data.fee.amount ? ` <span class="ok-text">(+${esc(rupiah(r.fee_paid_amount - data.fee.amount))} donasi)</span>` : ''}</small>` : ''}</div>
       ${acts.length ? `<div class="t-actions">${acts.join('')}</div>` : ''}
     </div>
@@ -205,32 +202,7 @@ function waConfirm(x, tName, tid, fee) {
 }
 
 // Gabungkan ejaan klub yang berbeda menjadi satu nama
-function clubDialog(data, tid, reload) {
-  const key = (c) => String(c || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const groups = {};
-  data.registrants.filter((r) => r.club && !r.dropped).forEach((r) => { const k = key(r.club); (groups[k] = groups[k] || { names: new Set(), n: 0 }).n++; groups[k].names.add(r.club); });
-  const list = Object.entries(groups).sort((a, b) => b[1].n - a[1].n);
-  const d = document.createElement('dialog'); d.className = 'share-dlg';
-  d.innerHTML = `<div class="proof-head"><b>🏷️ Rapikan klub</b><button type="button" class="btn sm alt" data-x>Tutup</button></div>
-    ${list.length ? `<p class="small muted">Centang ejaan yang sebenarnya klub yang sama, lalu tulis nama yang benar.</p>
-    <ul class="plist">${list.map(([k, g]) => `<li><label class="check"><input type="checkbox" value="${esc(k)}"><span><b>${[...g.names].map(esc).join(' / ')}</b> <small class="muted">${g.n} pemain</small></span></label></li>`).join('')}</ul>
-    <div class="field"><label for="clTo">Nama klub yang benar</label><input id="clTo" maxlength="60"></div>
-    <div class="msg"></div><div class="sh-btns"><button type="button" class="btn" data-go>Gabungkan</button></div>` : '<p class="muted">Belum ada pendaftar yang mengisi klub.</p>'}`;
-  document.body.appendChild(d); d.addEventListener('close', () => d.remove());
-  d.querySelector('[data-x]').onclick = () => d.close();
-  d.querySelectorAll('input[type=checkbox]').forEach((c) => { c.onchange = () => { const first = d.querySelector('input[type=checkbox]:checked'); if (first && !d.querySelector('#clTo').value) d.querySelector('#clTo').value = [...groups[first.value].names][0]; }; });
-  const go = d.querySelector('[data-go]');
-  if (go) go.onclick = async () => {
-    const from = [...d.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value);
-    const to = d.querySelector('#clTo').value.trim();
-    if (!from.length || !to) { d.querySelector('.msg').textContent = 'Centang klub dan isi nama yang benar.'; return; }
-    try { const r = await api(`/api/admin/tournaments/${tid}/clubs`, { method: 'POST', body: { from, to } }); toast(`${r.changed} pemain dipindah ke klub "${to}".`); d.close(); reload(); }
-    catch (e) { d.querySelector('.msg').textContent = e.message; }
-  };
-  d.showModal();
-}
-
-// Koreksi nama / akun HGI / domisili / klub
+// Koreksi nama / akun HGI / klub
 function editDialog(r, data, reload) {
   const d = document.createElement('dialog'); d.className = 'share-dlg';
   d.innerHTML = `<div class="proof-head"><b>✏️ Ubah data ${esc(r.nickname)}</b><button type="button" class="btn sm alt" data-x>Tutup</button></div>
@@ -238,10 +210,7 @@ function editDialog(r, data, reload) {
       <div class="field"><label for="edN">Nama panggilan *</label><input id="edN" name="nickname" maxlength="40" value="${esc(r.nickname)}"></div>
       <div class="field"><label for="edA">Akun HGI *</label><input id="edA" name="account_name" maxlength="40" value="${esc(r.account_name)}" autocapitalize="off" spellcheck="false">
         <small class="muted">Poin Juara Umum seri ini ikut pindah ke akun yang benar. Peserta tetap bisa membuka "Pendaftaran saya" di HP-nya.</small></div>
-      <div class="row2">
-        <div class="field"><label for="edD">Domisili</label><input id="edD" name="domicile" maxlength="60" value="${esc(r.domicile || '')}"></div>
-        <div class="field"><label for="edC">Klub</label><input id="edC" name="club" maxlength="60" value="${esc(r.club || '')}"></div>
-      </div>
+      <div class="field"><label for="edC">Klub / Gardu <small class="muted">(kosong = tanpa klub)</small></label><input id="edC" name="club" maxlength="60" value="${esc(r.club || '')}"></div>
       <div class="msg"></div><div class="form-actions"><button class="btn" type="submit">Simpan</button></div>
     </form>`;
   document.body.appendChild(d); d.addEventListener('close', () => d.remove());
