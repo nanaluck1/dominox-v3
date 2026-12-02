@@ -6,6 +6,11 @@
   "compatibility_date": "2026-11-01",
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "workers_dev": true,
+  // Domain resmi: tetap menempel ke Worker ini setiap kali deploy dari GitHub
+  "routes": [
+    { "pattern": "dominox.my.id", "custom_domain": true },
+    { "pattern": "www.dominox.my.id", "custom_domain": true }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
