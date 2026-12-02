@@ -69,15 +69,12 @@ export function roomCardHtml(room, imgUrl = null, { compact = false } = {}) {
   </div>`;
 }
 
-// Ketuk "Lihat contoh" → gambar layar penuh (pasang sekali di elemen induk)
+// Ketuk "Lihat contoh" → gambar besar di halaman yang sama (pasang sekali di elemen induk)
 export function bindRoomImg(root) {
-  root.addEventListener('click', (e) => {
+  root.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-room-img]'); if (!b) return;
     e.preventDefault();
-    const dlg = document.createElement('dialog'); dlg.className = 'room-dlg';
-    dlg.innerHTML = `<img src="${esc(b.dataset.roomImg)}" alt="Contoh setting kamar HGI"><button type="button" class="btn sm" data-x>Tutup</button>`;
-    document.body.appendChild(dlg); dlg.addEventListener('close', () => dlg.remove());
-    dlg.onclick = (ev) => { if (ev.target === dlg || ev.target.closest('[data-x]')) dlg.close(); };
-    dlg.showModal();
+    const { openImage } = await import('./ui.js');
+    openImage(b.dataset.roomImg, { title: 'Contoh setting kamar HGI', dark: true });
   });
 }

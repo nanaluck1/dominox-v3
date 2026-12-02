@@ -447,3 +447,18 @@ body.public .wrap > div:empty{display:none}
 .room-form{border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0;background:#fffaf0}
 .room-thumb{max-width:220px;border-radius:8px;border:1px solid var(--line);display:block;margin-bottom:6px}
 .room-fold{margin:0 0 8px}
+/* Penampil gambar di halaman (bagan, flyer, screenshot) */
+.img-view{border:0;padding:0;margin:auto;width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;background:#fffaf0;display:flex;flex-direction:column}
+.img-view.dark{background:#141012}
+.img-view::backdrop{background:rgba(0,0,0,.6)}
+.iv-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top));background:linear-gradient(135deg,var(--red),var(--red-dark));color:#fff;border-bottom:3px solid var(--gold)}
+.iv-bar b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.iv-tools{display:flex;gap:8px;flex-shrink:0}
+.iv-tools .btn{min-height:36px;padding:7px 12px}
+.iv-tools .btn.alt{background:#fff}
+.iv-body{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:12px;-webkit-overflow-scrolling:touch}
+.iv-body img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.15)}
+.iv-body.zoom{display:block}
+.iv-body.zoom img{max-width:none;max-height:none;cursor:zoom-out}
+.iv-hint{margin:0;padding:6px 10px calc(8px + env(safe-area-inset-bottom));text-align:center;font-size:12px;color:var(--muted)}
+.img-view.dark .iv-hint{color:#bfb3a8}

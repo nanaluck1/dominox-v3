@@ -1,6 +1,6 @@
 // Panel "Laporan masuk" (menu Skor & Babak Gugur) + tombol "Baca dari screenshot" untuk input panitia
 import { api } from '../api.js';
-import { esc, toast, fmtDate } from '../ui.js';
+import { esc, toast, fmtDate, openImage } from '../ui.js';
 import { matchSides } from '../ocr-parse.js';
 
 const STAGE = { group: 'Grup', ko: 'Babak gugur', third: 'Perebutan Juara 3' };
@@ -30,7 +30,7 @@ export async function renderReportsPanel(el, tid, ctx, { onChange, stages = null
   if (auto) auto.onchange = async () => { try { await api(`/api/admin/tournaments/${tid}/report-settings`, { method: 'PUT', body: { auto: auto.checked } }); toast(auto.checked ? 'Setujui otomatis aktif.' : 'Setujui otomatis dimatikan.'); } catch (e) { toast(e.message, 5000); auto.checked = !auto.checked; } };
   el.onclick = async (e) => {
     const img = e.target.closest('[data-big]');
-    if (img) { const w = window.open(); if (w) w.document.write(`<title>Screenshot</title><body style="margin:0;background:#111"><img src="${img.src}" style="width:100%">`); return; }
+    if (img) { openImage(img.src, { title: 'Screenshot laporan', dark: true }); return; }
     const card = e.target.closest('.rep-card'); if (!card) return;
     const ok = e.target.closest('[data-rok]'); const no = e.target.closest('[data-rno]'); if (!ok && !no) return;
     const r = pend.find((x) => x.id === card.dataset.id);

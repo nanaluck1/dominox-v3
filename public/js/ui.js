@@ -175,3 +175,26 @@ export function bestTable(q, { complete = false } = {}) {
     <p class="small muted">Urutan: poin → selisih skor → skor masuk → undian panitia.${q.uneven ? ` Grup ${q.dropped.map((x) => esc(String(x.group).replace(/^Grup /, ''))).join(', ')} lebih besar, jadi hasil melawan juru kunci (${q.dropped.map((x) => esc(x.teams.join(', '))).join('; ')}) tidak dihitung agar jumlah laga sama.` : ''}</p>
   </div>`;
 }
+
+// Lihat gambar besar di halaman yang sama (tanpa tab baru — tombol Kembali/Tutup tetap jalan).
+// Ketuk gambar: pas layar ↔ ukuran penuh (geser untuk melihat bagian lain).
+export function openImage(src, { title = 'Gambar', download = null, dark = false } = {}) {
+  const dlg = document.createElement('dialog'); dlg.className = 'img-view' + (dark ? ' dark' : '');
+  dlg.innerHTML = `<div class="iv-bar"><b>${esc(title)}</b><span class="iv-tools">${download ? `<a class="btn sm alt" href="${esc(src)}" download="${esc(download)}">⬇ Unduh</a>` : ''}<button type="button" class="btn sm" data-x autofocus>✕ Tutup</button></span></div>
+    <div class="iv-body"><img src="${esc(src)}" alt="${esc(title)}"></div><p class="iv-hint">Ketuk gambar untuk memperbesar / memperkecil</p>`;
+  document.body.appendChild(dlg);
+  const body = dlg.querySelector('.iv-body'); const img = dlg.querySelector('img');
+  img.onclick = (e) => {
+    const r = img.getBoundingClientRect(); const fx = (e.clientX - r.left) / r.width; const fy = (e.clientY - r.top) / r.height;
+    body.classList.toggle('zoom');
+    if (body.classList.contains('zoom')) requestAnimationFrame(() => { body.scrollLeft = fx * body.scrollWidth - body.clientWidth / 2; body.scrollTop = fy * body.scrollHeight - body.clientHeight / 2; });
+  };
+  // Tombol Kembali di HP/browser menutup gambar, bukan meninggalkan halaman
+  let popped = false;
+  const onPop = () => { popped = true; dlg.close(); };
+  try { history.pushState({ dxImg: 1 }, ''); window.addEventListener('popstate', onPop, { once: true }); } catch { /* abaikan */ }
+  dlg.addEventListener('close', () => { window.removeEventListener('popstate', onPop); if (!popped) { try { history.back(); } catch { /* abaikan */ } } dlg.remove(); });
+  dlg.querySelector('[data-x]').onclick = () => dlg.close();
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.showModal();
+}

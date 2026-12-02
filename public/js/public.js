@@ -1,7 +1,7 @@
 // DominoX Online v3 — halaman publik: info turnamen & pendaftaran online
 import { api } from './api.js';
 import { roomCardHtml, bindRoomImg } from './room.js';
-import { $, esc, toast, fmtDate, rupiah, bindForm, loading, prizeTable, standingsTable, bracketHtml, podiumHtml, seriesTable, bestTable } from './ui.js';
+import { openImage, $, esc, toast, fmtDate, rupiah, bindForm, loading, prizeTable, standingsTable, bracketHtml, podiumHtml, seriesTable, bestTable } from './ui.js';
 
 const app = $('app');
 bindRoomImg(app);
@@ -186,7 +186,7 @@ async function renderFlyer(t) {
       src = (await makeFlyer(t, `${location.origin}/#/t/${t.id}/daftar`)).toDataURL('image/jpeg', 0.85);
     }
     box.innerHTML = `<img src="${esc(src)}" alt="Flyer ${esc(t.name)}">`;
-    box.onclick = () => { const w = window.open(); if (w) { w.document.write(`<title>Flyer</title><body style="margin:0;background:#111"><img src="${src}" style="width:100%;display:block">`); } };
+    box.onclick = () => openImage(src, { title: `Flyer ${t.name}`, download: 'flyer.jpg', dark: true });
   } catch { box.remove(); }
 }
 
@@ -236,7 +236,7 @@ async function renderKnockoutPublic(tid, tname = null) {
     const src = cv.toDataURL('image/png');
     if (!$('koImg')) return; // halaman sudah berpindah
     $('koImg').innerHTML = `<img src="${src}" alt="Bagan babak gugur"><p class="cap">Ketuk bagan untuk memperbesar</p>`;
-    $('koImg').querySelector('img').onclick = () => { const w = window.open(); if (w) w.document.write(`<title>Bagan</title><body style="margin:0;background:#fffaf0"><img src="${src}" style="max-width:none">`); };
+    $('koImg').querySelector('img').onclick = () => openImage(src, { title: 'Bagan babak gugur', download: 'bagan.png' });
   }).catch(() => { if ($('koImg')) { $('koImg').hidden = true; $('koList').hidden = false; } });
 }
 
