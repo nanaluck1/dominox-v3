@@ -31,7 +31,7 @@ function publicTournament(t) {
   const fee = feeOf(t);
   const on = parseJson(t.online_json);
   return {
-    id: t.id, name: t.name, description: t.description, status: t.status,
+    id: t.id, name: t.name, description: t.description, status: t.status, featured: !!t.featured && ['registration', 'ongoing'].includes(t.status),
     series_id: t.series_id || null, series_name: t.series_name || null, series_no: t.series_no, starts_at: t.starts_at,
     organizer_name: t.organizer_name, format: t.format, group_mode: t.group_mode, ko_mode: t.ko_mode || 'single', ko_size: t.ko_size || null,
     per_group: Number(parseJson(t.qualify_json).per_group) || 2,
@@ -170,7 +170,7 @@ export async function handlePublic(request, env, path) {
               (SELECT COUNT(*) FROM registrants r WHERE r.tournament_id = t.id AND r.dropped = 0 AND r.is_reserve = 1) AS reserve_count
          FROM tournaments t LEFT JOIN series s ON s.id = t.series_id
         WHERE t.archived = 0 AND t.status IN ('registration','ongoing','completed')
-        ORDER BY CASE t.status WHEN 'ongoing' THEN 0 WHEN 'registration' THEN 1 ELSE 2 END, COALESCE(t.starts_at, t.created_at) DESC`
+        ORDER BY CASE WHEN t.featured = 1 AND t.status IN ('registration','ongoing') THEN 0 ELSE 1 END, CASE t.status WHEN 'ongoing' THEN 0 WHEN 'registration' THEN 1 ELSE 2 END, COALESCE(t.starts_at, t.created_at) DESC`
     ).all();
     // Turnamen selesai terakhir tetap tampil sampai turnamen baru mulai
     const active = results.filter((t) => t.status !== 'completed');

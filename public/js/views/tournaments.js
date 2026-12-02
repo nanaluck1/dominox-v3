@@ -51,6 +51,10 @@ export async function renderTournamentList(app, ctx) {
       if (b.dataset.act === 'share') { openShare(t.id, { kind: 'info' }); return; }
       if (b.dataset.act === 'status') await changeStatus(t, b.dataset.to);
       else if (b.dataset.act === 'archive') await setArchive(t, b.dataset.on === '1');
+      else if (b.dataset.act === 'feature') {
+        await api(`/api/admin/tournaments/${t.id}/feature`, { method: 'POST', body: { on: b.dataset.on === '1' } });
+        toast(b.dataset.on === '1' ? `${t.name} tampil utama di beranda publik.` : 'Beranda kembali memilih otomatis.');
+      }
       else if (b.dataset.act === 'delete') await removeTournament(t);
       else return;
       renderTournamentList(app, ctx);
@@ -66,6 +70,7 @@ function tournamentCard(t, ctx) {
   if (ctx.isAdmin && !t.archived) {
     if (t.status !== 'cancelled') actions.push(`<a class="btn sm" href="#/turnamen/${t.id}">Ubah</a>`);
     if (t.status !== 'cancelled') actions.push(`<button type="button" class="btn sm ok" data-act="share" data-id="${t.id}">📲 Bagikan</button>`);
+    if (['registration', 'ongoing'].includes(t.status)) actions.push(`<button type="button" class="btn sm ${t.featured ? 'gold' : 'alt'}" data-act="feature" data-id="${t.id}" data-on="${t.featured ? 0 : 1}">${t.featured ? '⭐ Tampil di beranda' : '☆ Tampilkan di beranda'}</button>`);
     for (const to of NEXT[t.status] || []) {
       actions.push(`<button type="button" class="btn sm ${to === 'cancelled' ? 'danger' : 'alt'}" data-act="status" data-id="${t.id}" data-to="${to}">${esc(ACTION_LABEL[to])}</button>`);
     }

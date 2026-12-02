@@ -118,7 +118,7 @@ async function renderHome() {
     return;
   }
   const mine = myRegs();
-  const feat = tournaments.find((t) => t.status === 'ongoing') || tournaments.find((t) => t.status === 'registration') || tournaments.find((t) => t.status === 'completed');
+  const feat = tournaments.find((t) => t.featured) || tournaments.find((t) => t.status === 'ongoing') || tournaments.find((t) => t.status === 'registration') || tournaments.find((t) => t.status === 'completed');
   const others = tournaments.filter((t) => t !== feat);
   const [gs, ko, reg] = await Promise.all([
     feat.status === 'registration' ? null : api(`/api/public/tournaments/${feat.id}/groups`).catch(() => null),

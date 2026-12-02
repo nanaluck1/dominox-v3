@@ -33,6 +33,7 @@ export function toTournament(row) {
   }
   t.archived = !!t.archived;
   t.reg_open = !!t.reg_open;
+  t.featured = !!t.featured;
   t.logo_url = t.organizer_logo_key ? '/files/' + t.organizer_logo_key : null;
   t.flyer_url = t.flyer_key ? '/files/' + t.flyer_key : null;
   t.room_img_url = t.online && t.online.room_img ? '/files/' + t.online.room_img : null;
@@ -127,7 +128,7 @@ async function checkSeries(db, seriesId) {
 export async function handleAdminTournaments(request, env, path) {
   const db = env.DB;
   const method = request.method;
-  const m = path.match(/^\/api\/admin\/tournaments(?:\/([0-9a-f-]{36}))?(?:\/(status|archive))?$/);
+  const m = path.match(/^\/api\/admin\/tournaments(?:\/([0-9a-f-]{36}))?(?:\/(status|archive|feature))?$/);
   if (!m) throw new HttpError(404, 'Alamat API tidak ditemukan.', 'not_found');
   const [, id, action] = m;
 
@@ -225,6 +226,23 @@ export async function handleAdminTournaments(request, env, path) {
     if (!res[0].meta || res[0].meta.changes !== 1) throw new HttpError(409, 'Status sudah berubah di perangkat lain. Muat ulang halaman.', 'conflict');
     await audit(db, { user_id: user.id, tournament_id: id, action: 'tournament.status', entity: 'tournament', entity_id: id, data: { from: row.status, to, removed } });
     return json({ ok: true, tournament: toTournament(await getRow(db, id)), removed_registrants: removed });
+  }
+
+  // Tampilkan di beranda publik (hanya satu turnamen)
+  if (action === 'feature' && method === 'POST') {
+    const user = await requireUser(db, request, 'admin');
+    const body = await readJson(request);
+    const row = await getRow(db, id);
+    const on = bool(body.on);
+    if (on && (row.archived || !['registration', 'ongoing'].includes(row.status))) {
+      throw new HttpError(409, 'Hanya turnamen yang sedang pendaftaran atau berjalan yang bisa ditampilkan di beranda.', 'bad_state');
+    }
+    await db.batch([
+      ...(on ? [db.prepare('UPDATE tournaments SET featured = 0 WHERE featured = 1 AND id <> ?').bind(id)] : []),
+      db.prepare('UPDATE tournaments SET featured = ?, updated_at = ? WHERE id = ?').bind(on ? 1 : 0, nowIso(), id),
+    ]);
+    await audit(db, { user_id: user.id, tournament_id: id, action: on ? 'tournament.feature' : 'tournament.unfeature', entity: 'tournament', entity_id: id });
+    return json({ ok: true, tournament: toTournament(await getRow(db, id)) });
   }
 
   // Arsipkan / keluarkan dari arsip

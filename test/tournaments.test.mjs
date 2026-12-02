@@ -80,3 +80,28 @@ test('teks banyak baris tetap tersimpan', async () => {
   assert.equal(r.data.tournament.fee.pay_info, 'BCA 1\nDANA 2\n\nQRIS');
   assert.equal(r.data.tournament.description, 'baris1\nbaris2');
 });
+
+test('turnamen: pilih satu turnamen tampil utama di beranda publik', async () => {
+  const env = await makeEnv();
+  const admin = client(env); const anon = client(env);
+  await admin.login('admin@x.com');
+  const mk = async (name, starts_at) => {
+    const t = (await admin('/api/admin/tournaments', { method: 'POST', body: { name, starts_at } })).data.tournament;
+    await admin(`/api/admin/tournaments/${t.id}/status`, { method: 'POST', body: { status: 'registration' } });
+    await admin(`/api/admin/tournaments/${t.id}/status`, { method: 'POST', body: { status: 'ongoing' } });
+    return t.id;
+  };
+  const a = await mk('Lama', '2026-11-27T20:00'); const b = await mk('Baru', '2026-12-01T20:00');
+  let r = await anon('/api/public/tournaments');
+  assert.equal(r.data.tournaments[0].id, b, 'tanpa pilihan: yang mulai paling baru di atas');
+  r = await admin(`/api/admin/tournaments/${a}/feature`, { method: 'POST', body: { on: true } });
+  assert.equal(r.status, 200); assert.equal(r.data.tournament.featured, true);
+  r = await anon('/api/public/tournaments');
+  assert.equal(r.data.tournaments[0].id, a); assert.equal(r.data.tournaments[0].featured, true);
+  await admin(`/api/admin/tournaments/${b}/feature`, { method: 'POST', body: { on: true } });
+  r = await admin('/api/admin/tournaments');
+  assert.deepEqual(r.data.tournaments.filter((t) => t.featured).map((t) => t.id), [b], 'hanya satu yang dipilih');
+  await admin(`/api/admin/tournaments/${b}/feature`, { method: 'POST', body: { on: false } });
+  r = await admin('/api/admin/tournaments');
+  assert.equal(r.data.tournaments.filter((t) => t.featured).length, 0);
+});
