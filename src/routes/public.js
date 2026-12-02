@@ -179,6 +179,19 @@ export async function handlePublic(request, env, path) {
     return json({ ok: true, tournaments: show.map(publicTournament) }, 200, PUBLIC_CACHE);
   }
 
+  // Verifikasi piagam (QR di piagam): /api/public/cert/XS1-2026-001
+  if ((m = path.match(/^\/api\/public\/cert\/([A-Za-z0-9-]{3,40})$/)) && method === 'GET') {
+    const r = await db.prepare(
+      `SELECT c.no, c.rank, c.name, c.partner, c.created_at, t.id AS tid, t.name AS tname, t.status, t.starts_at, t.organizer_name, t.series_no, t.archived, s.name AS series_name, s.season_name
+         FROM certificates c JOIN tournaments t ON t.id = c.tournament_id LEFT JOIN series s ON s.id = t.series_id WHERE c.no = ?`
+    ).bind(m[1].toUpperCase()).first();
+    if (!r || r.status === 'cancelled') throw new HttpError(404, 'Piagam tidak ditemukan.', 'not_found');
+    return json({ ok: true, cert: {
+      no: r.no, rank: r.rank, name: r.name, partner: r.partner, issued_at: r.created_at,
+      tournament: { id: r.tid, name: r.tname, starts_at: r.starts_at, organizer_name: r.organizer_name, series_name: r.series_name, season_name: r.season_name, series_no: r.series_no, link: !r.archived && ['registration', 'ongoing', 'completed'].includes(r.status) },
+    } }, 200, PUBLIC_CACHE);
+  }
+
   // Klasemen Juara Umum seri (publik)
   if ((m = path.match(/^\/api\/public\/series\/([0-9a-f-]{36})$/)) && method === 'GET') {
     const s = await db.prepare('SELECT * FROM series WHERE id = ? AND is_public = 1').bind(m[1]).first();

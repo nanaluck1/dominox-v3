@@ -78,3 +78,35 @@ test('setting kamar HGI: bawaan, pilihan form, contoh gambar & salin dalam seri'
   const t3 = (await admin('/api/admin/tournaments', { method: 'POST', body: { name: 'Lepas' } })).data.tournament;
   assert.equal(t3.online.room_img, undefined);
 });
+
+test('piagam: stempel opsional, nomor piagam tetap & verifikasi publik', async () => {
+  const env = await makeEnv();
+  const admin = client(env); await admin.login('admin@x.com');
+  const sid = (await admin('/api/admin/series', { method: 'POST', body: { name: 'PORDI Depok X-Series 2026', season_name: 'Musim 1' } })).data.series.id;
+  const tid = (await admin('/api/admin/tournaments', { method: 'POST', body: { name: 'Xseries #1', series_id: sid, series_no: 1, starts_at: '2026-11-27T20:00' } })).data.tournament.id;
+  await admin(`/api/admin/tournaments/${tid}/status`, { method: 'POST', body: { status: 'registration' } });
+  let r = await admin(`/api/admin/tournaments/${tid}/cert`);
+  assert.equal(r.data.cert.stamp, false); assert.equal(r.data.cert.show_qr, true); assert.equal(r.data.cert.stamp_at, 2);
+  r = await admin(`/api/admin/tournaments/${tid}/cert/stamp`, { method: 'POST', form: png() });
+  assert.equal(r.status, 200);
+  assert.equal((await admin(`/api/admin/tournaments/${tid}/cert`)).data.cert.stamp, true);
+  r = await admin(`/api/admin/tournaments/${tid}/cert/stamp`); assert.ok(r.image);
+  r = await admin(`/api/admin/tournaments/${tid}/cert`, { method: 'PUT', body: { stamp_at: '1', show_ach: '0', show_qr: '1' } });
+  assert.equal(r.data.cert.stamp_at, 1); assert.equal(r.data.cert.show_ach, false); assert.equal(r.data.cert.stamp, true, 'stempel tetap tersimpan');
+  await admin(`/api/admin/tournaments/${tid}/cert/stamp`, { method: 'DELETE' });
+  assert.equal((await admin(`/api/admin/tournaments/${tid}/cert`)).data.cert.stamp, false);
+
+  const people = [{ rank: 'Juara 1', name: 'Sukhaeri', partner: 'Cocodot' }, { rank: 'Juara 1', name: 'Cocodot', partner: 'Sukhaeri' }];
+  const op = client(env); await op.login('op@x.com');
+  r = await op(`/api/admin/tournaments/${tid}/cert/numbers`, { method: 'POST', body: { people } });
+  assert.equal(r.status, 200); assert.deepEqual(r.data.numbers, ['XS1-2026-001', 'XS1-2026-002']);
+  r = await admin(`/api/admin/tournaments/${tid}/cert/numbers`, { method: 'POST', body: { people: [people[1], { rank: 'Juara 2', name: 'Andre', partner: 'Kiki' }] } });
+  assert.deepEqual(r.data.numbers, ['XS1-2026-002', 'XS1-2026-003'], 'cetak ulang: nomor tetap, penerima baru dapat nomor berikutnya');
+
+  const pub = client(env);
+  r = await pub('/api/public/cert/xs1-2026-001');
+  assert.equal(r.status, 200); assert.equal(r.data.cert.name, 'Sukhaeri'); assert.equal(r.data.cert.partner, 'Cocodot');
+  assert.equal(r.data.cert.tournament.name, 'Xseries #1'); assert.equal(r.data.cert.tournament.season_name, 'Musim 1');
+  assert.equal((await pub('/api/public/cert/XS1-2026-999')).status, 404);
+  assert.equal((await pub(`/api/admin/tournaments/${tid}/cert/numbers`, { method: 'POST', body: { people } })).status, 401);
+});

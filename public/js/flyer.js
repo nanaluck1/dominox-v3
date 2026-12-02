@@ -17,7 +17,7 @@ function wrap(c, text, x, y, w, lh, maxLines = 3) {
   return y;
 }
 // Kartu domino hiasan
-function tile(c, x, y, w, rot, top, bot) {
+export function tile(c, x, y, w, rot, top, bot) {
   const h = w * 2; c.save(); c.translate(x + w / 2, y + h / 2); c.rotate((rot * Math.PI) / 180); c.translate(-w / 2, -h / 2);
   c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = 22; c.shadowOffsetY = 12; rr(c, 0, 0, w, h, w * 0.14); c.fillStyle = '#fffaf0'; c.fill(); c.shadowColor = 'transparent';
   c.lineWidth = w * 0.05; c.strokeStyle = '#d5a323'; c.stroke(); c.beginPath(); c.moveTo(w * 0.12, h / 2); c.lineTo(w * 0.88, h / 2); c.lineWidth = w * 0.04; c.stroke();

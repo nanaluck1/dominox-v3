@@ -631,3 +631,14 @@ body.public.has-act .wrap{padding-bottom:96px}
 #koBr .bm.rdy{outline:2px solid var(--gold);outline-offset:-1px}
 .mcard.flash{animation:dxflash 1.6s ease}
 @keyframes dxflash{0%,60%{box-shadow:0 0 0 3px var(--gold)}100%{box-shadow:none}}
+
+/* Langkah 43: verifikasi piagam */
+.vf{max-width:520px;margin:16px auto;text-align:center}
+.vf h1{margin:6px 0 2px;color:var(--ok);font-size:24px}
+.vf-no h1{color:var(--err)}
+.vf-ic{width:64px;height:64px;border-radius:50%;margin:4px auto 0;display:grid;place-items:center;font-size:34px;font-weight:900;color:#fff;background:var(--ok);box-shadow:0 0 0 6px #e8f4ee}
+.vf-no .vf-ic{background:var(--err);box-shadow:0 0 0 6px #fbe7e9}
+.vf-dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;text-align:left;margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fffaf0}
+.vf-dl dt{color:var(--muted);font-size:13px}
+.vf-dl dd{margin:0}
+.vf-dl dd small{display:block;color:var(--muted);font-size:12.5px}

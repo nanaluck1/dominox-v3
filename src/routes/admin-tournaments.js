@@ -136,7 +136,7 @@ export async function handleAdminTournaments(request, env, path) {
   if (!id && method === 'GET') {
     await requireUser(db, request, 'operator');
     const { results } = await db.prepare(
-      `SELECT t.*, s.name AS series_name,
+      `SELECT t.*, s.name AS series_name, s.season_name AS season_name,
               (SELECT COUNT(*) FROM registrants r WHERE r.tournament_id = t.id AND r.dropped = 0 AND r.is_reserve = 0) AS main_count,
               (SELECT COUNT(*) FROM registrants r WHERE r.tournament_id = t.id AND r.dropped = 0 AND r.is_reserve = 1) AS reserve_count
          FROM tournaments t LEFT JOIN series s ON s.id = t.series_id

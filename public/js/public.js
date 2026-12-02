@@ -902,6 +902,30 @@ function bindClubPicker() {
 }
 
 // ---------- Navigasi ----------
+// Verifikasi piagam dari QR: #/piagam/XS1-2026-001
+async function renderVerify(no) {
+  loading(app);
+  let c = null;
+  try { c = (await api(`/api/public/cert/${encodeURIComponent(no)}`)).cert; } catch (err) { if (err.status !== 404) throw err; }
+  if (!c) {
+    app.innerHTML = `<section class="card vf vf-no"><div class="vf-ic">✕</div><h1>Piagam tidak ditemukan</h1>
+      <p>Nomor <b>${esc(no)}</b> tidak terdaftar di DominoX. Periksa kembali nomor pada piagam atau hubungi panitia.</p><a class="btn alt" href="#/">Ke beranda</a></section>`;
+    return;
+  }
+  const T = c.tournament;
+  app.innerHTML = `<section class="card vf"><div class="vf-ic">✓</div><h1>Piagam asli</h1>
+    <p class="muted">Piagam ini diterbitkan melalui DominoX.</p>
+    <dl class="vf-dl">
+      <dt>Nomor</dt><dd><b>${esc(c.no)}</b></dd>
+      <dt>Diberikan kepada</dt><dd><b>${esc(c.name)}</b>${c.partner ? `<small>berpasangan dengan ${esc(c.partner)}</small>` : ''}</dd>
+      <dt>Peringkat</dt><dd><b>${esc(c.rank)}</b></dd>
+      <dt>Turnamen</dt><dd><b>${esc(T.name)}</b>${T.series_name ? `<small>${esc(T.series_name)}${T.season_name ? ' · ' + esc(T.season_name) : ''}</small>` : ''}</dd>
+      ${T.starts_at ? `<dt>Tanggal</dt><dd>${esc(fmtDate(T.starts_at, false))}</dd>` : ''}
+      ${T.organizer_name ? `<dt>Penyelenggara</dt><dd>${esc(T.organizer_name)}</dd>` : ''}
+    </dl>
+    ${T.link ? `<a class="btn" href="#/t/${T.id}">Lihat hasil turnamen</a>` : ''}</section>`;
+}
+
 async function route() {
   const hash = location.hash || '#/';
   let m;
@@ -922,6 +946,7 @@ async function route() {
       if (same) return; // pindah tab: posisi gulir tetap
     }
     else if ((m = hash.match(/^#\/seri\/([0-9a-f-]{36})$/))) await renderSeriesPage(m[1]);
+    else if ((m = hash.match(/^#\/piagam\/([A-Za-z0-9-]{3,40})$/))) await renderVerify(m[1]);
     else await renderHome();
     window.scrollTo(0, 0);
   } catch (err) {

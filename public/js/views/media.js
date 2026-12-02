@@ -43,15 +43,38 @@ export async function renderMedia(app, ctx, tid) {
   try { localStorage.setItem(LAST, tid); } catch { /* abaikan */ }
   const t = usable.find((x) => x.id === tid) || tournaments.find((x) => x.id === tid);
   if (!t) throw new Error('Turnamen tidak ditemukan.');
-  const [{ cert }, ko, reg] = await Promise.all([
+  const pubOk = ['registration', 'ongoing', 'completed'].includes(t.status);
+  const [{ cert }, ko, reg, grp] = await Promise.all([
     api(`/api/admin/tournaments/${tid}/cert`),
     api(`/api/admin/tournaments/${tid}/knockout`).catch(() => ({ exists: false })),
-    ['registration', 'ongoing', 'completed'].includes(t.status) ? api(`/api/public/tournaments/${tid}/registrants`).catch(() => null) : null,
+    pubOk ? api(`/api/public/tournaments/${tid}/registrants`).catch(() => null) : null,
+    pubOk ? api(`/api/public/tournaments/${tid}/groups`).catch(() => null) : null,
   ]);
   const pubT = reg ? reg.tournament : { ...t, series_name: t.series_name, main_count: 0, fee: t.fee || {} };
   const A = ctx.isAdmin;
   const link = `${location.origin}/#/t/${tid}/daftar`;
   const sigUrl = (n) => (cert['s' + n + '_sig'] ? `/api/admin/tournaments/${tid}/cert/sig/${n}?v=${Date.now()}` : null);
+  const stampUrl = cert.stamp ? `/api/admin/tournaments/${tid}/cert/stamp?v=${Date.now()}` : null;
+
+  // Baris prestasi otomatis dari hasil turnamen (hanya untuk "Juara N")
+  const nPairs = grp && grp.ready ? grp.groups.reduce((n, g) => n + g.pairs.length, 0) : ko.exists ? ko.size : 0;
+  const nGroups = grp && grp.ready ? grp.groups.length : 0;
+  const winScore = (m) => {
+    if (!m || !['finished', 'walkover'].includes(m.status)) return '';
+    if (m.status === 'walkover' && m.score_a == null) return 'WO';
+    if (m.sets && m.sets.length) { const w = m.winner === 'a' ? 0 : 1; const n = m.sets.filter((x) => (w ? x[1] > x[0] : x[0] > x[1])).length; return `${n}–${m.sets.length - n} set`; }
+    const a = m.score_a; const b = m.score_b; return m.winner === 'b' ? `${b}–${a}` : `${a}–${b}`;
+  };
+  const achievement = (rank) => {
+    const k = Number((String(rank).match(/^juara\s*(\d)\b/i) || [])[1]); if (!k || !nPairs) return '';
+    const from = `dari ${nPairs} pasangan${nGroups ? ` · ${nGroups} grup` : ''}`;
+    const fin = ko.exists && ko.rounds.length ? ko.rounds[ko.rounds.length - 1].matches[0] : null;
+    if (k === 1) { const sc = winScore(fin); return `Juara ${from}${sc ? ` · Final menang ${sc}` : ''}`; }
+    if (k === 2) return `Finalis ${from}`;
+    if (k === 3) { const sc = winScore(ko.third); return `Juara 3 ${from}${sc ? ` · menang ${sc} di perebutan Juara 3` : ''}`; }
+    if (k === 4) return `Semifinalis ${from}`;
+    return `Juara ${k} ${from}`;
+  };
 
   const autoRecipients = () => {
     if (!ko.exists || !ko.complete) return '';
@@ -100,6 +123,13 @@ export async function renderMedia(app, ctx, tid) {
           ${A ? `<div class="t-actions"><label class="btn sm alt file-btn">Foto ttd<input type="file" data-sig="${n}" accept="image/*" hidden></label>${sigUrl(n) ? `<button type="button" class="btn sm ghost-d" data-sigdel="${n}">Hapus</button>` : ''}</div>` : ''}
         </fieldset>`).join('')}</div>
       <p class="small muted">Tips: foto tanda tangan di kertas putih, potong rapat. Latar putih otomatis dibuat transparan.</p>
+      <fieldset class="sig-f"><legend>Stempel <small class="muted">(opsional)</small></legend>
+        <div class="sig-prev">${stampUrl ? `<img src="${stampUrl}" alt="Stempel">` : '<span class="muted small">Belum ada stempel — bagian stempel di piagam dibiarkan kosong</span>'}</div>
+        <div class="field"><label for="cSt">Letak stempel</label><select id="cSt" name="stamp_at"><option value="2"${cert.stamp_at !== 1 ? ' selected' : ''}>Di tanda tangan kanan</option><option value="1"${cert.stamp_at === 1 ? ' selected' : ''}>Di tanda tangan kiri</option></select></div>
+        ${A ? `<div class="t-actions"><label class="btn sm alt file-btn">Foto stempel<input type="file" id="stampIn" accept="image/*" hidden></label>${stampUrl ? '<button type="button" class="btn sm ghost-d" id="stampDel">Hapus</button>' : ''}</div>` : ''}
+      </fieldset>
+      <label class="check"><input type="checkbox" id="cAch" name="show_ach"${cert.show_ach !== false ? ' checked' : ''}><span>Tampilkan baris prestasi <small class="muted">(mis. "Juara dari 32 pasangan · 8 grup · Final menang 7–4", otomatis dari hasil)</small></span></label>
+      <label class="check"><input type="checkbox" id="cQr" name="show_qr"${cert.show_qr !== false ? ' checked' : ''}><span>Tampilkan nomor piagam &amp; QR verifikasi</span></label>
       ${A ? '<div class="msg"></div><div class="form-actions"><button class="btn alt" type="submit">💾 Simpan pengaturan</button></div>' : ''}
     </form>
     <div class="field"><label for="cRec">Penerima <small class="muted">(satu baris: Peringkat | Nama / Nama)</small></label>
@@ -138,11 +168,26 @@ export async function renderMedia(app, ctx, tid) {
   }
 
   // ---- Piagam
-  const formVals = () => Object.fromEntries(new FormData($('certForm')).entries());
+  const formVals = () => ({ ...Object.fromEntries(new FormData($('certForm')).entries()), show_ach: $('cAch').checked ? '1' : '0', show_qr: $('cQr').checked ? '1' : '0' });
   const base = () => {
     const v = formVals();
     const sigImg = (n) => { const im = app.querySelector(`.sig-prev img[alt="Tanda tangan ${n}"]`); return im ? im.src : null; };
-    return { title: v.title, place: v.place, event: t.name, logo: t.logo_url, sigs: [1, 2].map((n) => ({ role: v[`s${n}_role`], name: v[`s${n}_name`], img: sigImg(n) })) };
+    const stImg = app.querySelector('.sig-prev img[alt="Stempel"]');
+    return {
+      title: v.title, place: v.place, event: t.name + (t.series_name ? ' · ' + t.series_name : ''), logo: t.logo_url,
+      seriesName: t.series_name || '', seriesNo: t.series_no || null, seasonName: t.season_name || '',
+      stamp: stImg ? stImg.src : null, stampAt: v.stamp_at === '1' ? 0 : 1,
+      sigs: [1, 2].map((n) => ({ role: v[`s${n}_role`], name: v[`s${n}_name`], img: sigImg(n) })),
+    };
+  };
+  // Lengkapi data tiap penerima: baris prestasi + nomor piagam & alamat verifikasi
+  const complete = async (ps) => {
+    const v = formVals(); const out = ps.map((p) => ({ ...p, achievement: v.show_ach === '1' ? achievement(p.rank) : '' }));
+    if (v.show_qr === '1') {
+      const { numbers } = await api(`/api/admin/tournaments/${tid}/cert/numbers`, { method: 'POST', body: { people: ps.map((p) => ({ rank: p.rank, name: p.name, partner: p.partner })) } });
+      out.forEach((p, i) => { p.certNo = numbers[i]; p.verifyUrl = `${location.origin}/#/piagam/${numbers[i]}`; });
+    }
+    return out;
   };
   const people = () => parseRecipients($('cRec').value, $('cMode').value);
   const drawList = () => {
@@ -158,8 +203,9 @@ export async function renderMedia(app, ctx, tid) {
   };
   $('cList').onclick = async (e) => {
     const b = e.target.closest('[data-cert]'); if (!b) return;
-    const p = people()[Number(b.dataset.cert)]; const old = b.textContent; b.disabled = true; b.textContent = 'Membuat…';
+    const old = b.textContent; b.disabled = true; b.textContent = 'Membuat…';
     try {
+      const [p] = await complete([people()[Number(b.dataset.cert)]]);
       const cv = await certCanvas({ ...base(), ...p });
       const file = await toFile(cv, `Piagam_${safeName(p.rank)}_${safeName(p.name)}.jpg`);
       await shareOrDownload(file, `🏆 Selamat *${p.name}*! Piagam ${roman(p.rank)} — ${t.name}. Terima kasih sudah ikut bermain.\n\n_DOMINOX · by Nana_`);
@@ -170,7 +216,8 @@ export async function renderMedia(app, ctx, tid) {
     const w = window.open('', '_blank'); if (!w) return toast('Pop-up diblokir. Izinkan pop-up untuk mencetak.', 5000);
     w.document.write('<p style="font:16px sans-serif;padding:20px">Menyiapkan piagam…</p>');
     const imgs = [];
-    for (const p of ps) imgs.push((await certCanvas({ ...base(), ...p })).toDataURL('image/jpeg', 0.92));
+    let full; try { full = await complete(ps); } catch (err) { w.close(); toast(err.message, 5000); return; }
+    for (const p of full) imgs.push((await certCanvas({ ...base(), ...p })).toDataURL('image/jpeg', 0.92));
     w.document.open();
     w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Piagam ${esc(t.name)}</title><style>
       @page{size:A4 landscape;margin:0}body{margin:0;background:#ddd}img{display:block;width:297mm;height:210mm;page-break-after:always;margin:0 auto}
@@ -187,6 +234,12 @@ export async function renderMedia(app, ctx, tid) {
       catch (err) { toast(err.message, 5000); }
     };
   });
+  if ($('stampIn')) $('stampIn').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { await upload(`/api/admin/tournaments/${tid}/cert/stamp`, await cleanSignature(f, 600)); toast('Stempel disimpan.'); reload(); }
+    catch (err) { toast(err.message, 5000); }
+  };
+  if ($('stampDel')) $('stampDel').onclick = async () => { if (!confirm('Hapus stempel? Piagam akan tampil tanpa stempel.')) return; await api(`/api/admin/tournaments/${tid}/cert/stamp`, { method: 'DELETE' }); reload(); };
   app.querySelectorAll('[data-sigdel]').forEach((b) => {
     b.onclick = async () => { if (!confirm('Hapus tanda tangan?')) return; await api(`/api/admin/tournaments/${tid}/cert/sig/${b.dataset.sigdel}`, { method: 'DELETE' }); reload(); };
   });
