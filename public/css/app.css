@@ -245,7 +245,7 @@ a{color:var(--red)}
 .single input,.sets input{font:inherit;font-size:18px;font-weight:800;text-align:center;padding:8px 2px;border:1px solid var(--line);border-radius:10px;min-width:0;width:100%}
 .single input:focus,.sets input:focus{outline:2px solid var(--gold)}
 .note-in{width:100%;margin-top:8px;font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
-#scG{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff}
+#scG,#koR{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff}
 
 @media (max-width:420px){.nav a{padding:11px 9px;font-size:13.5px}}
 .nav{-webkit-mask-image:linear-gradient(90deg,#000 92%,transparent);mask-image:linear-gradient(90deg,#000 92%,transparent)}
@@ -621,3 +621,13 @@ body.public.has-act .wrap{padding-bottom:96px}
 .cl-ok li{align-items:center}
 .cl-act{display:flex;gap:8px;flex-shrink:0}
 .cl-p .t-actions{flex-wrap:wrap}.cl-p [data-mergesel]{flex:1 1 100%;min-height:40px}
+
+/* Langkah 39: input babak gugur lebih cepat */
+.ko-input .toolbar{margin-bottom:8px}
+.dl-fold summary{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;list-style:none}
+.dl-fold summary::-webkit-details-marker{display:none}
+.dl-fold .dl-card{margin-top:10px}
+#koBr .bm{cursor:pointer}
+#koBr .bm.rdy{outline:2px solid var(--gold);outline-offset:-1px}
+.mcard.flash{animation:dxflash 1.6s ease}
+@keyframes dxflash{0%,60%{box-shadow:0 0 0 3px var(--gold)}100%{box-shadow:none}}

@@ -22,17 +22,11 @@ export async function renderKnockout(app, ctx, tid) {
   const all = ko.exists ? [...ko.rounds.flatMap((r) => r.matches.map((m) => ({ ...m, rname: r.name }))), ...(ko.third ? [{ ...ko.third, rname: 'Perebutan Juara 3' }] : [])] : [];
   const todo = all.filter((m) => m.status === 'ready');
   const done = all.filter((m) => DONE.includes(m.status) && m.a && m.b && !String(m.note || '').startsWith('Bye'));
+  const hasDl = Object.values(ko.deadlines_by_teams || {}).some(Boolean);
 
   app.innerHTML = `
   <section class="page-head"><h1>Babak Gugur</h1>${ko.exists ? `<button type="button" class="btn sm ok" id="koShare">📲 ${ko.complete ? 'Bagikan Juara' : 'Bagikan Bagan'}</button>` : ''}</section>
   <div class="field"><label for="koT">Turnamen</label><select id="koT">${usable.map((x) => `<option value="${x.id}"${x.id === tid ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
-  ${A && ko.bracket_size >= 2 ? `<form class="card dl-card" id="dlTeams">
-    <b class="dl-title">⏳ Batas waktu tiap babak</b>
-    ${(() => { const out = []; for (let k = ko.bracket_size; k >= 2; k /= 2) out.push(k); return out; })().map((k) => `
-      <div class="dl-row"><label for="dt${k}">${k === 2 ? 'Final &amp; Juara 3' : k === 4 ? 'Semifinal' : k === 8 ? 'Perempat final' : k + ' besar'}</label>
-        <input id="dt${k}" name="${k}" type="datetime-local" value="${toLocalInput((ko.deadlines_by_teams || {})[k])}"></div>`).join('')}
-    <div class="dl-foot"><small class="muted">${ko.exists ? 'Berlaku untuk laga yang belum selesai.' : `Bagan ${ko.bracket_size} tim · dipasang otomatis saat bagan dibuat.`} Tampil di halaman publik &amp; pengingat WA.</small><button class="btn sm" type="submit">Simpan</button></div>
-  </form>` : ''}
   ${!ko.exists ? `
   <section class="card">
     <h2 class="h2">Bagan belum dibuat</h2>
@@ -48,15 +42,54 @@ export async function renderKnockout(app, ctx, tid) {
     <div><b>${bo3 ? 'Best of 3' : '1 set'}</b><span>Sistem laga</span></div>
   </div>
   ${ko.complete ? `<section class="card"><h2 class="h2">🏆 Juara</h2>${podiumHtml(ko)}${t && t.status === 'ongoing' && A ? '<p class="small muted">Semua laga selesai. Ubah status turnamen menjadi <b>Selesai</b> di menu Turnamen.</p>' : ''}</section>` : ''}
-  ${canEdit ? '<div id="repPanel"></div>' : ''}
-  ${canEdit ? `<section class="card"><h2 class="h2">Input hasil <small class="muted">${todo.length} laga siap main</small></h2>
+  ${canEdit ? `<section class="card ko-input"><h2 class="h2">Input hasil <small class="muted">${todo.length} laga siap main</small></h2>
+    <div class="toolbar">
+      <input id="koQ" type="search" placeholder="Cari nama pasangan / akun…" autocomplete="off">
+      <div class="row-inline">
+        <select id="koR" aria-label="Babak"><option value="all">Semua babak</option>${ko.rounds.map((r) => `<option value="${esc(r.name)}">${esc(r.name)}</option>`).join('')}${ko.third ? '<option value="Perebutan Juara 3">Perebutan Juara 3</option>' : ''}</select>
+        <div class="chips" id="koF"><button type="button" class="chip on" data-f="todo">Siap main (${todo.length})</button><button type="button" class="chip" data-f="done">Selesai (${done.length})</button><button type="button" class="chip" data-f="all">Semua</button></div>
+      </div>
+    </div>
     ${bo3 ? '<p class="small muted">Best of three: menang 2 set lebih dulu. Kolom set 3 terbuka bila set 1 &amp; 2 berakhir 1–1.</p>' : ''}
-    ${todo.length ? todo.map((m) => inputCard(m, bo3)).join('') : '<p class="muted">Tidak ada laga yang siap dimainkan saat ini.</p>'}</section>` : ''}
-  <section class="card"><h2 class="h2">Bagan</h2>${bracketHtml(ko)}</section>
-  ${done.length ? `<section class="card"><h2 class="h2">Hasil</h2>${done.map((m) => doneCard(m, canEdit && A)).join('')}</section>` : ''}
-  ${A && (!ko.done || ko.done === all.filter((m) => String(m.note || '').startsWith('Bye')).length) ? '<p class="small"><button type="button" class="btn link" id="koDel">Hapus bagan (buat ulang)</button></p>' : ''}`}`;
+    <div id="koList"></div></section>` : ''}
+  ${canEdit ? '<div id="repPanel"></div>' : ''}
+  <section class="card"><h2 class="h2">Bagan <small class="muted">ketuk laga untuk input</small></h2><div id="koBr">${bracketHtml(ko)}</div></section>
+  ${!canEdit && done.length ? `<section class="card"><h2 class="h2">Hasil</h2>${done.map((m) => doneCard(m, false)).join('')}</section>` : ''}
+  ${A && (!ko.done || ko.done === all.filter((m) => String(m.note || '').startsWith('Bye')).length) ? '<p class="small"><button type="button" class="btn link" id="koDel">Hapus bagan (buat ulang)</button></p>' : ''}`}
+  ${A && ko.bracket_size >= 2 ? `<details class="card dl-fold"${hasDl ? '' : ' open'}><summary><b>⏳ Batas waktu tiap babak</b><small class="muted">${hasDl ? 'sudah diatur · ketuk untuk ubah' : 'belum diatur'}</small></summary><form class="dl-card" id="dlTeams">
+    ${(() => { const out = []; for (let k = ko.bracket_size; k >= 2; k /= 2) out.push(k); return out; })().map((k) => `
+      <div class="dl-row"><label for="dt${k}">${k === 2 ? 'Final &amp; Juara 3' : k === 4 ? 'Semifinal' : k === 8 ? 'Perempat final' : k + ' besar'}</label>
+        <input id="dt${k}" name="${k}" type="datetime-local" value="${toLocalInput((ko.deadlines_by_teams || {})[k])}"></div>`).join('')}
+    <div class="dl-foot"><small class="muted">${ko.exists ? 'Berlaku untuk laga yang belum selesai.' : `Bagan ${ko.bracket_size} tim · dipasang otomatis saat bagan dibuat.`} Tampil di halaman publik &amp; pengingat WA.</small><button class="btn sm" type="submit">Simpan</button></div>
+  </form></details>` : ''}`;
 
   $('koT').onchange = () => { location.hash = '#/gugur/' + $('koT').value; };
+  let filter = 'todo'; let rsel = 'all'; let q = '';
+  const hay = (m) => [m.a && m.a.name, m.b && m.b.name, ...((m.a && m.a.accounts) || []), ...((m.b && m.b.accounts) || []), m.rname].filter(Boolean).join(' ').toLowerCase();
+  const draw = () => {
+    if (!$('koList')) return;
+    const rows = all.filter((m) => m.a && m.b && !String(m.note || '').startsWith('Bye'))
+      .filter((m) => filter === 'all' || (filter === 'done' ? DONE.includes(m.status) : m.status === 'ready'))
+      .filter((m) => rsel === 'all' || m.rname === rsel)
+      .filter((m) => !q || hay(m).includes(q));
+    $('koList').innerHTML = rows.length ? rows.map((m) => (m.status === 'ready' ? inputCard(m, bo3) : doneCard(m, A))).join('')
+      : `<p class="muted">${q ? 'Tidak ada laga yang cocok.' : filter === 'todo' ? 'Tidak ada laga yang siap dimainkan saat ini.' : 'Tidak ada laga.'}</p>`;
+  };
+  if ($('koQ')) {
+    $('koQ').oninput = () => { q = $('koQ').value.trim().toLowerCase(); if (q && filter === 'todo' && !all.some((m) => m.status === 'ready' && hay(m).includes(q))) { filter = 'all'; $('koF').querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.f === 'all')); } draw(); };
+    $('koR').onchange = () => { rsel = $('koR').value; draw(); };
+    $('koF').onclick = (e) => { const b = e.target.closest('button[data-f]'); if (!b) return; filter = b.dataset.f; $('koF').querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b)); draw(); };
+    draw();
+  }
+  // Ketuk laga di bagan → lompat ke kartu input laga itu
+  if ($('koBr') && $('koList')) $('koBr').onclick = (e) => {
+    const bm = e.target.closest('[data-mid]'); if (!bm) return;
+    const m = all.find((x) => x.id === bm.dataset.mid); if (!m || !m.a || !m.b) return;
+    filter = 'all'; rsel = 'all'; q = ''; $('koQ').value = ''; $('koR').value = 'all';
+    $('koF').querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.f === 'all')); draw();
+    const card = $('koList').querySelector(`[data-id="${m.id}"]`);
+    if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); card.classList.add('flash'); setTimeout(() => card.classList.remove('flash'), 1600); const i = card.querySelector('input'); if (i) setTimeout(() => i.focus({ preventScroll: true }), 400); }
+  };
   if ($('dlTeams')) $('dlTeams').onsubmit = async (e) => {
     e.preventDefault();
     const by_teams = {}; new FormData($('dlTeams')).forEach((v, k) => { if (v) by_teams[k] = v; });

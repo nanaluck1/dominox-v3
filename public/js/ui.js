@@ -117,7 +117,7 @@ export function bracketHtml(ko) {
     return `<div class="bt${w ? ' w' : ''}${l ? ' l' : ''}"><span class="bn">${p ? esc(p.name) : '<i>—</i>'}${p && p.accounts && p.accounts.length ? `<small>${p.accounts.map(esc).join(' / ')}</small>` : ''}</span><b>${sc ?? ''}</b></div>`;
   };
   const sets = (m) => (m.sets && m.sets.length && m.status === 'finished' ? `<div class="bnote bsets">Set: ${m.sets.map((x) => x.join('-')).join(' · ')}</div>` : '');
-  const box = (m) => `<div class="bm${m.status === 'double_wo' ? ' dwo' : ''}">${team(m, 'a')}${team(m, 'b')}${sets(m)}${m.note ? `<div class="bnote">${esc(m.note)}</div>` : ''}</div>`;
+  const box = (m) => `<div class="bm${m.status === 'double_wo' ? ' dwo' : ''}${m.status === 'ready' ? ' rdy' : ''}" data-mid="${m.id}">${team(m, 'a')}${team(m, 'b')}${sets(m)}${m.note ? `<div class="bnote">${esc(m.note)}</div>` : ''}</div>`;
   return `
   <div class="bracket">${ko.rounds.map((r) => `
     <div class="bcol">
